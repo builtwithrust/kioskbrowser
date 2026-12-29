@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The .msi, made by tools/package.py with WiX 3. For IT: it asks nothing. For the account it is run with, without
+     administrator rights: the program keeps settings, logs and the browser's data beside itself.
+       msiexec /i KioskBrowser-x.y.z.msi /qn [INSTALLDIR=C:\KioskBrowser] [START=0]
+     An update keeps settings, logs and the folder. Uninstalling leaves settings and logs. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Kiosk Browser" Language="1033" Version="$(var.Version)" Manufacturer="builtwithrust"
+           UpgradeCode="43E5009E-96FC-4C63-86A6-DF789DAE691E">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" Description="Kiosk Browser $(var.Version)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Kiosk Browser is installed already." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="icon" SourceFile="..\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="icon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/builtwithrust/kioskbrowser" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Condition Message="Kiosk Browser needs 64-bit Windows."><![CDATA[Installed OR VersionNT64]]></Condition>
+
+    <!-- The folder of the version before, unless another one is named. -->
+    <Property Id="BEFORE" Secure="yes">
+      <RegistrySearch Id="before" Root="HKCU" Key="Software\builtwithrust\Kiosk Browser" Name="Folder" Type="raw" />
+    </Property>
+    <Property Id="INSTALLDIR" Secure="yes" />
+    <Property Id="START" Secure="yes" />
+    <SetProperty Id="INSTALLDIR" Value="[BEFORE]" After="AppSearch" Sequence="first"><![CDATA[BEFORE AND NOT INSTALLDIR]]></SetProperty>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLDIR" Name="KioskBrowser" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <Feature Id="all" Title="Kiosk Browser">
+      <Component Id="program" Directory="INSTALLDIR" Guid="137A731D-FFA4-483C-9B5E-D1B943D7979B">
+        <File Id="exe" Source="$(var.Files)\kioskbrowser.exe" />
+        <File Id="readme" Source="$(var.Files)\README.txt" />
+        <File Id="license" Source="$(var.Files)\LICENSE.txt" />
+        <RegistryValue Root="HKCU" Key="Software\builtwithrust\Kiosk Browser" Name="Folder" Value="[INSTALLDIR]" Type="string" KeyPath="yes" />
+        <RemoveFolder Id="folder" On="uninstall" />
+      </Component>
+      <Component Id="menu" Directory="ProgramMenuFolder" Guid="A18AF9A4-FAF6-4EA9-89B5-8C637E2DAD2C">
+        <Shortcut Id="shortcut" Name="Kiosk Browser" Target="[INSTALLDIR]kioskbrowser.exe" WorkingDirectory="INSTALLDIR" Icon="icon" />
+        <RegistryValue Root="HKCU" Key="Software\builtwithrust\Kiosk Browser" Name="Menu" Value="1" Type="integer" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- The program closes itself, so that its log is finished. -->
+    <Binary Id="program" SourceFile="$(var.Files)\kioskbrowser.exe" />
+    <CustomAction Id="CloseRunning" BinaryKey="program" ExeCommand="close" Return="check" />
+    <CustomAction Id="Leave" FileKey="exe" ExeCommand="close --forget-startup" Return="ignore" />
+    <CustomAction Id="StartIt" FileKey="exe" ExeCommand="" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="CloseRunning" Before="InstallValidate">NOT REMOVE</Custom>
+      <Custom Action="Leave" Before="InstallValidate"><![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]></Custom>
+      <Custom Action="StartIt" After="InstallFinalize"><![CDATA[NOT REMOVE AND START<>"0"]]></Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

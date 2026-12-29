@@ -1,0 +1,68 @@
+# Tests every push and pull request. On main, a version in Cargo.toml that has no release yet is released.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - run: python tools/package.py
+      - name: Install, update and remove both installers
+        run: python tools/try_installers.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Apart from the build, so that nothing but this may write to the repo.
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Release a new version
+        run: |
+          tag="v$(cat dist/version.txt)"
+          if gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref' | grep -qx "refs/tags/$tag"; then
+            echo "$tag is out already" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mapfile -t files < files.txt
+          gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "Kiosk Browser ${tag#v}" --notes-file release.md
+          echo "released $tag" >> "$GITHUB_STEP_SUMMARY"

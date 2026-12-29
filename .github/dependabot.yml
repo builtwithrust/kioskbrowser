@@ -1,0 +1,25 @@
+# Weekly pull requests for newer libraries and actions. Security updates come at once when they are on in the settings.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    # Not on the day it comes out: a bad version is often withdrawn within days.
+    cooldown:
+      default-days: 7
+    groups:
+      # These must fit each other: wry decides which versions of the others work. The build fails if they don't.
+      webview:
+        patterns: [tao, wry, webview2-com, windows]
+      libraries:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

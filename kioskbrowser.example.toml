@@ -1,0 +1,46 @@
+# Kiosk Browser settings. Copy to kioskbrowser.toml beside the program and set start_url.
+# Everything else is optional; shown here with its default.
+
+start_url = ""                    # required, e.g. "https://pos.example.com/kiosk"
+kiosk_name = ""                   # empty = the Windows computer name
+startup = true                    # starts with Windows; checked, and set up again if needed, at every start
+
+[window]
+fullscreen = true
+monitor = 0                       # 0 = the main one
+exit_hotkey = "Ctrl+Alt+Shift+Q"  # empty = off
+fullscreen_hotkey = "F11"         # until the next start; empty = off: for a kiosk with a keyboard, or a visitor can use it too
+tray = true                       # the icon in the system tray, with its menu
+
+[second_screen]                   # the monitor the website is not on; Windows must extend the desktop (Windows + P)
+show = "off"                      # "photos" or "website"
+photos = "photos"                 # the folder: beside the program, or a full path; new photos appear by themselves
+interval_seconds = 10             # how long a photo stays
+transition = "fade"               # "none", "fade", "zoom_in", "zoom_out", "slide_left", "slide_right"
+website = ""                      # the web page for show = "website"
+
+[browser]
+allowed_hosts = []                # where the page may go, e.g. ["pay.example.com", "*.example.com"]; empty = anywhere
+# Off unless listed: "context_menu", "devtools", "shortcut_keys", "zoom", "swipe", "downloads", "autofill"
+allow = []
+# Refused unless listed: "camera", "microphone", "location", "notifications", "clipboard_read", "sensors", "other"
+allow_permissions = []
+clear_data_on_start = false       # true = forget cookies and sign-in at each start
+retry_seconds = 10                # while the site can't be reached
+daily_reload_at = ""              # e.g. "03:00" loads the start page anew; empty = off
+extra_browser_args = ""           # passed to WebView2 as is
+
+[log]
+enabled = true                    # false = no request is logged; the events log stays and says so
+only_xhr = false                  # true = only calls, live messages and what is sent (forms); no pages, scripts, styles, pictures, fonts
+dir = "logs"                      # beside the program, or a full path
+compress_closed_days = true       # false = closed days stay .jsonl
+max_day_mb = 500                  # a bigger day goes on in a second file
+min_free_mb = 200                 # the network log pauses below this much free disk
+pending_after_seconds = 30        # a request this old is logged as pending
+console_errors = true             # errors of the page itself, in the events log
+bodies = true                     # what script calls and forms send and get back
+body_urls = []                    # only addresses holding one of these; empty = all
+max_body_kb = 256
+redact_headers = []               # hidden besides the built-in names
+redact_fields = []                # hidden besides the built-in names

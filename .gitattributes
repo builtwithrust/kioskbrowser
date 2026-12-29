@@ -1,0 +1,7 @@
+* text=auto
+*.sh text eol=lf
+*.jsonl text eol=lf
+*.ico binary
+*.zip binary
+*.gz binary
+README.txt text eol=crlf
