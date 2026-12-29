@@ -1,0 +1,3 @@
+# The C runtime goes into the exe: a fresh Windows 11 has no vcruntime140.dll, and nothing else is to be installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

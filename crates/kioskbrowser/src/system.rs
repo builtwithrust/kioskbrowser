@@ -1,0 +1,87 @@
+//! The few things asked of Windows directly.
+
+use std::path::Path;
+
+use windows::Win32::Foundation::{COLORREF, HWND};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DwmSetWindowAttribute,
+};
+use windows::Win32::Storage::FileSystem::{
+    FILE_TYPE_DISK, FILE_TYPE_PIPE, GetDiskFreeSpaceExW, GetFileType,
+};
+use windows::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+    SetStdHandle,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+};
+use windows::core::HSTRING;
+
+/// The title bar in the colours of our own pages. Still the one of Windows: the page below it is somebody else's website,
+/// so nothing of ours is drawn into that.
+pub fn title_bar(window: isize) {
+    let window = HWND(window as *mut _);
+    let set = |what, value: u32| unsafe {
+        // Only looks: without it the bar is as Windows makes it.
+        let _ = DwmSetWindowAttribute(window, what, std::ptr::from_ref(&value).cast(), 4);
+    };
+    // Dark: light signs on minimize, maximize and close.
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+    set(DWMWA_CAPTION_COLOR, color(0x0a_1a_1f).0);
+    set(DWMWA_TEXT_COLOR, color(0xff_ff_ff).0);
+    set(DWMWA_BORDER_COLOR, color(0x2b_43_4b).0);
+}
+
+/// Written as on a web page, red first; Windows wants blue first.
+fn color(rgb: u32) -> COLORREF {
+    COLORREF(rgb.swap_bytes() >> 8)
+}
+
+/// Bytes this user may still write where `dir` is.
+pub fn free_space(dir: &Path) -> Option<u64> {
+    let mut free = 0;
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(dir), Some(&mut free), None, None).ok()? };
+    Some(free)
+}
+
+/// Lets everything else on the machine go first, on the disk too.
+pub fn background_thread() {
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+}
+
+/// Lets text reach the console the program was started from: a program with a window has none of its own.
+pub fn use_console() {
+    unsafe {
+        // Attaching puts the console in place of a file or another program the text was sent to: put those back.
+        let sent = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| {
+            let to = GetStdHandle(which)
+                .ok()
+                .filter(|to| matches!(GetFileType(*to), FILE_TYPE_DISK | FILE_TYPE_PIPE));
+            (which, to)
+        });
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        for (which, to) in sent {
+            if let Some(to) = to {
+                let _ = SetStdHandle(which, to);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_are_turned_around() {
+        assert_eq!(color(0x12_34_56).0, 0x56_34_12);
+    }
+
+    #[test]
+    fn free_space_is_known_here_and_not_elsewhere() {
+        assert!(free_space(&std::env::temp_dir()).is_some_and(|free| free > 0));
+        assert!(free_space(Path::new(r"C:\no\such\folder")).is_none());
+    }
+}

@@ -1,0 +1,17 @@
+# Changelog
+
+The section of a version becomes the text of its release.
+
+## [Unreleased]
+
+## [0.0.1] - 2026-12-29
+
+The first version.
+
+- Shows one website, such as a point of sale, fullscreen on a Windows 11 kiosk, starts with Windows and comes back by
+  itself after a crash or a lost connection.
+- Keeps a daily record of what the website sends and receives, in HAR form. Passwords, sign-in data and card numbers are
+  hidden; amounts, items and order numbers stay readable. `kioskbrowser export` finds a sale by its number or time.
+- A second monitor can show photos from a folder, with a chosen time and transition, or a web page.
+- A setup window and a tray menu for the settings.
+- A setup.exe, an .msi for IT, and a portable zip.
