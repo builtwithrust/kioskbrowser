@@ -4,6 +4,8 @@ The section of a version becomes the text of its release.
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-29
+
 - A new logo, and new colors to go with it in the program's own windows and messages.
 - The title bar is the program's own, with the logo and flat buttons. About is a window in the same style, and
   its mail address and GitHub link can be clicked.
