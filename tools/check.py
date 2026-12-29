@@ -205,6 +205,26 @@ def type_in(url, log, logged=True, only=False):
     return f"at('logged').checked = {json.dumps(logged)}; at('only').checked = {json.dumps(only)}; at('url').value = {json.dumps(url)}; at('log').value = {json.dumps(str(log))}; document.querySelector('.main').click(); 'sent'"
 
 
+def without_webview():
+    """As on a Windows 10 without it: the browser is looked for in a folder that is empty."""
+    print("-- no WebView2")
+    home = pathlib.Path(tempfile.mkdtemp(prefix="kioskbrowser-check-"))
+    homes.append(home)
+    shutil.copy(EXE, home / "kioskbrowser.exe")
+    kiosk = start(home, "--url", f"http://localhost:{PORT}/", WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=str(home))
+    time.sleep(2)
+    window, _ = window_of(kiosk.pid)
+    text = ctypes.create_unicode_buffer(400)
+    user32.GetDlgItemTextW(window, 0xFFFF, text, 400)
+    expect("says what is missing", "WebView2" in text.value, text.value)
+    user32.PostMessageW(window, 0x0111, 7, 0)  # No: Yes would open a browser here
+    try:
+        expect("and ends", kiosk.wait(5) == 0)
+    except subprocess.TimeoutExpired:
+        kiosk.kill()
+        expect("and ends", False)
+
+
 def newest_wins():
     """Copies in three folders, one after the other. The second hangs when the third comes."""
     print("-- started again while running")
@@ -762,6 +782,7 @@ def everything():
     expect("noted in the log", events.count("fullscreen switched fullscreen=true") == 3 and "quit from the tray menu" in events, events)
 
     first_time()
+    without_webview()
     newest_wins()
 
 

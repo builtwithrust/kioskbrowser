@@ -18,7 +18,9 @@ use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SW_SHOWNORMAL,
+};
 use windows::core::{HSTRING, w};
 
 /// Of the title bar (`bar.rs`). Our own pages are a little lighter (`screen.rs`).
@@ -42,7 +44,7 @@ pub fn color(rgb: u32) -> COLORREF {
 
 /// In the program Windows uses for it: the browser, or the one for mail. On a thread of its own, as that may take long to
 /// start and the website goes on.
-pub fn open(address: String) {
+pub fn open(address: String) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || unsafe {
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         let address = HSTRING::from(address);
@@ -50,7 +52,23 @@ pub fn open(address: String) {
         if com {
             CoUninitialize();
         }
-    });
+    })
+}
+
+const WEBVIEW: &str = "Kiosk Browser needs the Microsoft Edge WebView2 Runtime, which is not on this computer.
+
+It is free, from Microsoft. Open the download page now? Install the \"Evergreen\" one, then start Kiosk Browser again.";
+
+/// Says that the part of Windows that shows websites is missing, and where to get it.
+pub fn ask_for_webview() {
+    let how = MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND;
+    unsafe {
+        let answer = MessageBoxW(None, &HSTRING::from(WEBVIEW), w!("Kiosk Browser"), how);
+        if answer == IDYES {
+            // Waited for: the program ends after this.
+            let _ = open("https://developer.microsoft.com/microsoft-edge/webview2/".into()).join();
+        }
+    }
 }
 
 /// Bytes this user may still write where `dir` is.

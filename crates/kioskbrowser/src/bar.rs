@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use tao::dpi::{PhysicalPosition, PhysicalSize};
 use tao::event::WindowEvent;
@@ -11,10 +12,11 @@ use tao::platform::windows::WindowExtWindows;
 use tao::window::Window;
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
-    CreateSolidBrush, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC,
-    DeleteObject, DrawTextW, FillRect, GetDC, HDC, ReleaseDC, SRCCOPY, ScreenToClient,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BitBlt, CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW,
+    CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX,
+    DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FillRect, GetDC, GetTextFaceW,
+    HDC, LOGFONTW, ReleaseDC, SRCCOPY, ScreenToClient, SelectObject, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -260,6 +262,31 @@ fn paint(window: HWND, state: &State) {
     }
 }
 
+/// Windows 10 has only the older font. Asked for one it lacks, Windows gives another that shows empty boxes.
+fn signs(on: HDC) -> PCWSTR {
+    static NEW: OnceLock<bool> = OnceLock::new();
+    let new = w!("Segoe Fluent Icons");
+    let there = *NEW.get_or_init(|| unsafe {
+        let wanted = LOGFONTW {
+            lfCharSet: DEFAULT_CHARSET,
+            lfFaceName: {
+                let mut name = [0; 32];
+                name[..new.len()].copy_from_slice(new.as_wide());
+                name
+            },
+            ..Default::default()
+        };
+        let font = CreateFontIndirectW(&wanted);
+        let before = SelectObject(on, font.into());
+        let mut name = [0; 32];
+        let length = GetTextFaceW(on, Some(&mut name)).max(1) as usize - 1;
+        SelectObject(on, before);
+        let _ = DeleteObject(font.into());
+        name[..length] == *new.as_wide()
+    });
+    if there { new } else { w!("Segoe MDL2 Assets") }
+}
+
 fn draw(to: HDC, window: HWND, state: &State, width: i32, height: i32) {
     let size = |length| scaled(length, window);
     let fill = |left, right, with| unsafe {
@@ -355,7 +382,7 @@ fn draw(to: HDC, window: HWND, state: &State, width: i32, height: i32) {
                 },
             );
         }
-        // The signs of Windows 11 itself.
+        // The signs of Windows itself: both fonts have them at the same places.
         let sign = match *button {
             HTCLOSE => "\u{E8BB}",
             HTMINBUTTON => "\u{E921}",
@@ -363,15 +390,7 @@ fn draw(to: HDC, window: HWND, state: &State, width: i32, height: i32) {
             _ => "\u{E922}",
         };
         let ink = color(if over { 0xff_ff_ff } else { ink });
-        write(
-            &sign.into(),
-            w!("Segoe Fluent Icons"),
-            10,
-            400,
-            ink,
-            place,
-            DT_CENTER,
-        );
+        write(&sign.into(), signs(to), 10, 400, ink, place, DT_CENTER);
     }
 }
 

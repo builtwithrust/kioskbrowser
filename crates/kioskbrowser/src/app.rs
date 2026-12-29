@@ -36,6 +36,11 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     // The name is another one only for `tools/check.py`, which runs several at once and beside a real one.
     let trial = std::env::var("KIOSKBROWSER_INSTANCE").ok();
     let only = Only::take(trial.as_deref().unwrap_or("kioskbrowser"))?;
+    // Windows 11 brings it along; on Windows 10 it can be missing, and then there would only be an empty window.
+    if wry::webview_version().is_err() {
+        system::ask_for_webview();
+        return Ok(());
+    }
     let startup = Rc::new(Startup::new(&exe, &args, trial.as_deref()));
 
     let mut builder = EventLoopBuilder::<Do>::with_user_event();

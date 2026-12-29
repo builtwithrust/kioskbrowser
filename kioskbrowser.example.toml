@@ -1,7 +1,7 @@
 # Kiosk Browser settings. Copy to kioskbrowser.toml beside the program and set start_url.
 # Everything else is optional; shown here with its default.
 
-start_url = ""                    # required, e.g. "https://pos.example.com/kiosk"
+start_url = ""                    # required, e.g. "https://www.example.com/kiosk"
 kiosk_name = ""                   # empty = the Windows computer name
 startup = true                    # starts with Windows; checked, and set up again if needed, at every start
 

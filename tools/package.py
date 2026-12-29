@@ -84,7 +84,7 @@ def main():
         raise SystemExit(f"not a version to release: {version}")
     text = release_text((ROOT / "CHANGELOG.md").read_text("utf-8"), version)
     if b"vcruntime" in EXE.read_bytes().lower():
-        raise SystemExit("the exe needs vcruntime140.dll, which a fresh Windows 11 does not have: see .cargo/config.toml")
+        raise SystemExit("the exe needs vcruntime140.dll, which a fresh Windows does not have: see .cargo/config.toml")
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     made = make(version, dist, (make_zip,)) if "zip" in sys.argv else make(version, dist)

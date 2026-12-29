@@ -1,7 +1,9 @@
 # Kiosk Browser: instructions for coding agents
 
-A small Rust program for Windows 11 kiosks. It shows a point-of-sale website fullscreen in WebView2 and records every
-network request the page makes into `logs/`, one log per day, so a disputed sale can be proven and a fault traced.
+A small Rust program for Windows 10 and 11 kiosks. It shows a website fullscreen in WebView2 and records every network request
+the page makes into `logs/`, one log per day, to be opened as a HAR file. Its main purpose is debugging a website on the
+machine where it goes wrong. A second monitor covers special setups such as a point of sale: one use of many, so don't
+describe the program as one for sales.
 
 **This repo stands alone.** This file holds all the rules for it. Rules, boards, scripts and names of any other project
 on the same computer don't apply here, and nothing here applies to them.
@@ -42,7 +44,7 @@ Everything pushed is readable by everybody, for good. Before every push:
 
 ## Rules for the program
 
-- **Logging never slows or stops a sale.** The window's thread only copies an event into the queue: no parsing and no
+- **Logging never slows or stops the website.** The window's thread only copies an event into the queue: no parsing and no
   disk there. No async runtime. A full disk or a locked file pauses the log, never the page.
 - **No silent gap.** Whatever could not be logged leaves a mark in the log.
 - **Secrets are hidden before anything reaches disk** (cookies, authorization, tokens, passwords, card fields). Amounts,

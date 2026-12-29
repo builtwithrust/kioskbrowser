@@ -2,18 +2,23 @@
 
 ## 1. What it is and why
 
-A small Windows program that shows one website, such as a **point of sale**, fullscreen on a kiosk where customers
-choose products and check out. It records every network request the page makes into its own `logs/` folder.
+A small Windows program that shows one website fullscreen on a kiosk and records every network request the page makes
+into its own `logs/` folder.
 
-The reason is proof and investigation. When a transaction is disputed (wrong amount, wrong change) or a kiosk
-misbehaves (blank screen, slow page, failed call), someone opens the log and sees **what happened and when**:
-which request, at what time, what was sent, what the server answered, or why it failed.
+The main purpose is **debugging a website where it is used**. When it misbehaves (blank screen, slow page, failed call,
+wrong answer), someone exports the log as a HAR file and sees **what happened and when**: which request, at what time,
+what was sent, what the server answered, or why it failed.
+
+A second monitor can show photos or another web page, for special setups. A **point of sale** is the most demanding one:
+customers check out on one screen and see a menu on the other, and a disputed transaction (wrong amount, wrong change)
+has to be proven. Much below is decided with that case in mind, because what is good enough for it is good enough for
+the others.
 
 ## 2. Goals, non-goals, anti-goals
 
 Goals
 
-- Show the POS website fullscreen and keep it showing (recover from crashes and lost network).
+- Show the website fullscreen and keep it showing (recover from crashes and lost network).
 - Record every request with times, sizes, status, failure reason, and for transaction calls **what was sent
   and what came back**, in a form that opens in Chrome/Edge DevTools as a HAR.
 - Survive power cuts: what was logged before the cut is still readable.
@@ -41,8 +46,8 @@ Anti-goals (it has failed if any of these happen, even when it "works")
 
 ## 3. Constraints
 
-- Windows 11 only, x64 build. The WebView2 runtime ships with Windows 11, so nothing extra is
-  installed.
+- Windows 10 and 11, x64 build; tried on Windows 11 only. The WebView2 runtime ships with Windows 11. On Windows 10 it can be
+  missing: the program then says so and offers the download page. Older Windows has no current WebView2.
 - The exe is unsigned. A kiosk with Smart App Control, AppLocker or WDAC would refuse it; code signing
   would then be needed.
 - The heavy part is WebView2 itself (Chromium) plus the website: expect a few hundred MB of RAM whatever we
@@ -51,7 +56,7 @@ Anti-goals (it has failed if any of these happen, even when it "works")
   the UI thread.
 - One portable folder, no installer, no admin rights to run. Installed in a writable folder such as
   `C:\KioskBrowser\` (not `Program Files`, where `logs/` could not be written).
-- Works the same on every Windows 11 edition.
+- Works the same on every edition of Windows.
 
 ## 4. Approaches considered
 

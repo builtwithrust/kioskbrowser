@@ -200,11 +200,11 @@ small{{display:block;font-size:14px;font-weight:400;opacity:.85}}form:has(#logge
 <div class="tabs" role="tablist"><button type="button" role="tab" id="tab1" aria-controls="main" aria-selected="true">Website and logs</button><button type="button" role="tab" id="tab2" aria-controls="second" aria-selected="false">Second screen</button></div>
 <section id="main" role="tabpanel" aria-labelledby="tab1">
 <label for="url">Website address</label>
-<div class="row"><input id="url" value="{}" placeholder="https://pos.example.com" inputmode="url" spellcheck="false" autocomplete="off" autofocus></div>
+<div class="row"><input id="url" value="{}" placeholder="https://www.example.com" inputmode="url" spellcheck="false" autocomplete="off" autofocus></div>
 <label for="log">Log folder</label>
 <div class="row"><input id="log" value="{}" spellcheck="false" autocomplete="off"><button type="button" id="browse">Browse…</button></div>
 <label class="switch"><input type="checkbox" role="switch" id="logged"{}><span>Log requests</span></label>
-<p id="lost">Off: there is no record to settle a wrong amount or wrong change. Starts, stops and errors are still logged.</p>
+<p id="lost">Off: there is nothing to look at when the website goes wrong. Starts, stops and errors are still logged.</p>
 <label class="switch" id="less"><input type="checkbox" role="switch" id="only"{}><span>Only XHR and fetch calls<small>Leaves out pages, scripts, styles, pictures and fonts. Forms and live messages stay.</small></span></label>
 </section>
 <section id="second" role="tabpanel" aria-labelledby="tab2" hidden>
