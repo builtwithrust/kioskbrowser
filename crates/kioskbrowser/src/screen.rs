@@ -2,9 +2,15 @@
 
 use crate::settings::{SecondScreen, Show, Transition, word};
 
-/// While there is nothing to show on the second screen.
-pub const DARK: &str =
-    r#"<!doctype html><html lang="en"><title>Kiosk Browser</title><body style="background:#000">"#;
+/// In place of the second screen's web page: an empty screen would look like a fault of the program.
+pub fn second_failed(why: &str) -> String {
+    let text = if why.contains("certificate") {
+        "The browser does not trust this website. Its web address or the certificate has to be corrected."
+    } else {
+        "It keeps trying by itself."
+    };
+    message("This page can't be shown right now", text, why)
+}
 
 /// One photo after the other, whole and never cropped. Two are held at most; only the graphics chip moves them.
 pub fn photos(folder: &str, transition: Transition, seconds: u64) -> String {
@@ -14,7 +20,7 @@ pub fn photos(folder: &str, transition: Transition, seconds: u64) -> String {
 html,body{{margin:0;height:100%;overflow:hidden;background:#000;cursor:none}}
 .photo{{position:fixed;inset:0;background:#000}}img{{width:100%;height:100%;object-fit:contain;display:block}}
 #none{{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 8vw;
-color:#8b9a9f;font:min(3vw,28px)/1.5 "Segoe UI",sans-serif;overflow-wrap:anywhere}}
+color:#9aa5c4;font:min(3vw,28px)/1.5 "Segoe UI",sans-serif;overflow-wrap:anywhere}}
 </style><p id="none" hidden>No photos in {} yet</p>
 <script>
 const how = '{}', stay = {} * 1000, ways = {{
@@ -80,13 +86,38 @@ pub fn message(title: &str, text: &str, detail: &str) -> String {
         r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>Kiosk Browser</title>
 <style>
 body{{margin:0;height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;
-background:#10242b;color:#fff;font:min(4vw,28px)/1.4 "Segoe UI",sans-serif;user-select:none;cursor:default}}
+background:#16213f;color:#fff;font:min(4vw,28px)/1.4 "Segoe UI",sans-serif;user-select:none;cursor:default}}
 h1{{font-size:min(8vw,64px);font-weight:600;margin:0 5vw}}p{{margin:.7em 8vw 0;opacity:.85}}
 pre{{font:min(3vw,18px)/1.5 Consolas,monospace;white-space:pre-wrap;text-align:left;margin:1.5em 8vw 0;opacity:.75}}
 </style><h1>{}</h1><p>{}</p><pre>{}</pre></html>"#,
         escaped(title),
         escaped(text),
         escaped(detail)
+    )
+}
+
+/// What can be clicked in About. Nothing else leaves the program from there.
+pub const LINKS: [&str; 2] = [
+    concat!("mailto:", env!("CARGO_PKG_AUTHORS")),
+    env!("CARGO_PKG_REPOSITORY"),
+];
+
+/// Behind About in the tray menu.
+pub fn about() -> String {
+    format!(
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>About Kiosk Browser</title>
+<style>
+body{{margin:0;height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;
+background:#16213f;color:#fff;font:15px/1.5 "Segoe UI",sans-serif;cursor:default}}
+svg{{width:96px;height:96px}}h1{{font-size:24px;font-weight:600;margin:12px 0 0}}p{{margin:0;color:#c3cbe3;user-select:text}}
+#who{{margin-top:16px}}a{{color:#8ab4f8}}a:hover{{color:#fff}}:focus-visible{{outline:2px solid #8ab4f8;outline-offset:2px}}
+</style>{}<h1>Kiosk Browser</h1><p>Version {}</p><p id="who">Author: <a href="{}">{}</a><br>GitHub: <a href="{}">{}</a></p></html>"#,
+        include_str!("../../../assets/icon.svg"),
+        env!("CARGO_PKG_VERSION"),
+        escaped(LINKS[0]),
+        escaped(env!("CARGO_PKG_AUTHORS")),
+        escaped(LINKS[1]),
+        escaped(env!("CARGO_PKG_REPOSITORY"))
     )
 }
 
@@ -143,25 +174,25 @@ pub fn form(
         r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>Kiosk Browser</title>
 <style>
 *{{box-sizing:border-box}}
-body{{margin:0;height:100vh;padding:28px 32px;display:flex;flex-direction:column;background:#10242b;color:#fff;
+body{{margin:0;height:100vh;padding:28px 32px;display:flex;flex-direction:column;background:#16213f;color:#fff;
 font:16px/1.45 "Segoe UI",sans-serif;cursor:default;user-select:none}}
 h1{{font-size:26px;font-weight:600;margin:0 0 6px}}p{{margin:0;opacity:.85}}form{{display:contents}}
 [hidden]{{display:none!important}}
-.tabs{{display:flex;gap:4px;margin-top:14px;border-bottom:1px solid #4a626a}}
+.tabs{{display:flex;gap:4px;margin-top:14px;border-bottom:1px solid #4a5a86}}
 .tabs button{{height:38px;border:0;border-bottom:3px solid transparent;border-radius:0;opacity:.75}}
-.tabs [aria-selected=true]{{border-color:#ffc857;opacity:1}}.row>div{{flex:1}}.row>div>*{{width:100%}}
+.tabs [aria-selected=true]{{border-color:#fbbc04;opacity:1}}.row>div{{flex:1}}.row>div>*{{width:100%}}
 label{{display:block;margin:16px 0 6px;font-weight:600}}.row{{display:flex;gap:8px}}
-input,select{{flex:1;min-width:0;height:44px;padding:0 12px;font:inherit;color:#10242b;background:#fff;border:0;border-radius:6px}}
-button{{height:44px;padding:0 18px;font:inherit;font-weight:600;border-radius:6px;border:1px solid #6d8a93;
+input,select{{flex:1;min-width:0;height:44px;padding:0 12px;font:inherit;color:#16213f;background:#fff;border:0;border-radius:6px}}
+button{{height:44px;padding:0 18px;font:inherit;font-weight:600;border-radius:6px;border:1px solid #7385b8;
 background:none;color:#fff;white-space:nowrap}}button:hover{{background:#ffffff1f}}
-button.main{{background:#ffc857;border-color:#ffc857;color:#10242b}}button.main:hover{{background:#ffd582}}
-:focus-visible{{outline:3px solid #7fd1e6;outline-offset:2px}}
+button.main{{background:#fbbc04;border-color:#fbbc04;color:#16213f}}button.main:hover{{background:#ffd24d}}
+:focus-visible{{outline:3px solid #8ab4f8;outline-offset:2px}}
 #why{{min-height:3em;margin:8px 0 0;color:#ffb4a8;opacity:1;overflow-wrap:anywhere}}
 .switch{{display:flex;align-items:center;gap:12px;margin:18px 0 0;min-height:32px}}
-input[role=switch]{{flex:none;appearance:none;width:52px;height:28px;padding:3px;border-radius:14px;background:#4a626a}}
+input[role=switch]{{flex:none;appearance:none;width:52px;height:28px;padding:3px;border-radius:14px;background:#4a5a86}}
 input[role=switch]::before{{content:"";display:block;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}}
-input[role=switch]:checked{{background:#2fa58d}}input[role=switch]:checked::before{{transform:translateX(24px)}}
-#lost{{margin:4px 0 0;font-size:14px;color:#ffd582;opacity:1}}form:has(#logged:checked) #lost{{display:none}}
+input[role=switch]:checked{{background:#34a853}}input[role=switch]:checked::before{{transform:translateX(24px)}}
+#lost{{margin:4px 0 0;font-size:14px;color:#ffd24d;opacity:1}}form:has(#logged:checked) #lost{{display:none}}
 small{{display:block;font-size:14px;font-weight:400;opacity:.85}}form:has(#logged:not(:checked)) #less{{display:none}}
 .end{{margin-top:auto;display:flex;justify-content:flex-end;gap:8px}}
 </style>
@@ -169,11 +200,11 @@ small{{display:block;font-size:14px;font-weight:400;opacity:.85}}form:has(#logge
 <div class="tabs" role="tablist"><button type="button" role="tab" id="tab1" aria-controls="main" aria-selected="true">Website and logs</button><button type="button" role="tab" id="tab2" aria-controls="second" aria-selected="false">Second screen</button></div>
 <section id="main" role="tabpanel" aria-labelledby="tab1">
 <label for="url">Website address</label>
-<div class="row"><input id="url" value="{}" placeholder="https://pos.example.com" inputmode="url" spellcheck="false" autocomplete="off" autofocus></div>
+<div class="row"><input id="url" value="{}" placeholder="https://www.example.com" inputmode="url" spellcheck="false" autocomplete="off" autofocus></div>
 <label for="log">Log folder</label>
 <div class="row"><input id="log" value="{}" spellcheck="false" autocomplete="off"><button type="button" id="browse">Browse…</button></div>
 <label class="switch"><input type="checkbox" role="switch" id="logged"{}><span>Log requests</span></label>
-<p id="lost">Off: there is no record to settle a wrong amount or wrong change. Starts, stops and errors are still logged.</p>
+<p id="lost">Off: there is nothing to look at when the website goes wrong. Starts, stops and errors are still logged.</p>
 <label class="switch" id="less"><input type="checkbox" role="switch" id="only"{}><span>Only XHR and fetch calls<small>Leaves out pages, scripts, styles, pictures and fonts. Forms and live messages stay.</small></span></label>
 </section>
 <section id="second" role="tabpanel" aria-labelledby="tab2" hidden>
@@ -241,6 +272,40 @@ mod tests {
                 && html.contains("&lt;script&gt;")
                 && !html.contains("<script")
         );
+    }
+
+    #[test]
+    fn the_second_screen_says_why_it_is_empty() {
+        let html = super::second_failed("certificate is for another name");
+        assert!(
+            html.contains("can't be shown") && html.contains("certificate is for another name")
+        );
+        assert!(html.contains("web address or the certificate"));
+        assert!(!super::second_failed("no network").contains("web address or the certificate"));
+    }
+
+    #[test]
+    fn about_names_the_author_and_the_version() {
+        let page = super::about();
+        assert!(page.contains(&format!("Version {}<", env!("CARGO_PKG_VERSION"))));
+        assert!(page.contains("<svg"));
+        let readme = include_str!("../../../README.txt");
+        for (what, known, link) in [
+            (
+                "Author",
+                "builtwithrust@gmail.com",
+                "mailto:builtwithrust@gmail.com",
+            ),
+            (
+                "GitHub",
+                "https://github.com/builtwithrust/kioskbrowser",
+                "https://github.com/builtwithrust/kioskbrowser",
+            ),
+        ] {
+            assert!(page.contains(&format!(r#"{what}: <a href="{link}">{known}</a>"#)));
+            assert!(readme.contains(&format!("{what}: {known}")));
+            assert!(LINKS.contains(&link));
+        }
     }
 
     #[test]

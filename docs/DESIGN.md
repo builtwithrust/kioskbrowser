@@ -2,18 +2,23 @@
 
 ## 1. What it is and why
 
-A small Windows program that shows one website, such as a **point of sale**, fullscreen on a kiosk where customers
-choose products and check out. It records every network request the page makes into its own `logs/` folder.
+A small Windows program that shows one website fullscreen on a kiosk and records every network request the page makes
+into its own `logs/` folder.
 
-The reason is proof and investigation. When a transaction is disputed (wrong amount, wrong change) or a kiosk
-misbehaves (blank screen, slow page, failed call), someone opens the log and sees **what happened and when**:
-which request, at what time, what was sent, what the server answered, or why it failed.
+The main purpose is **debugging a website where it is used**. When it misbehaves (blank screen, slow page, failed call,
+wrong answer), someone exports the log as a HAR file and sees **what happened and when**: which request, at what time,
+what was sent, what the server answered, or why it failed.
+
+A second monitor can show photos or another web page, for special setups. A **point of sale** is the most demanding one:
+customers check out on one screen and see a menu on the other, and a disputed transaction (wrong amount, wrong change)
+has to be proven. Much below is decided with that case in mind, because what is good enough for it is good enough for
+the others.
 
 ## 2. Goals, non-goals, anti-goals
 
 Goals
 
-- Show the POS website fullscreen and keep it showing (recover from crashes and lost network).
+- Show the website fullscreen and keep it showing (recover from crashes and lost network).
 - Record every request with times, sizes, status, failure reason, and for transaction calls **what was sent
   and what came back**, in a form that opens in Chrome/Edge DevTools as a HAR.
 - Survive power cuts: what was logged before the cut is still readable.
@@ -41,8 +46,8 @@ Anti-goals (it has failed if any of these happen, even when it "works")
 
 ## 3. Constraints
 
-- Windows 11 only, x64 build. The WebView2 runtime ships with Windows 11, so nothing extra is
-  installed.
+- Windows 10 and 11, x64 build; tried on Windows 11 only. The WebView2 runtime ships with Windows 11. On Windows 10 it can be
+  missing: the program then says so and offers the download page. Older Windows has no current WebView2.
 - The exe is unsigned. A kiosk with Smart App Control, AppLocker or WDAC would refuse it; code signing
   would then be needed.
 - The heavy part is WebView2 itself (Chromium) plus the website: expect a few hundred MB of RAM whatever we
@@ -51,7 +56,7 @@ Anti-goals (it has failed if any of these happen, even when it "works")
   the UI thread.
 - One portable folder, no installer, no admin rights to run. Installed in a writable folder such as
   `C:\KioskBrowser\` (not `Program Files`, where `logs/` could not be written).
-- Works the same on every Windows 11 edition.
+- Works the same on every edition of Windows.
 
 ## 4. Approaches considered
 
@@ -106,8 +111,11 @@ framework, no HTTP client.
 
 - One borderless window. `fullscreen = true` covers the chosen monitor and stays on top; `false` gives a normal
   window for testing on a desk. `--windowed` on the command line overrides the settings.
-- In a window the title bar is the one of Windows, coloured dark green (`DwmSetWindowAttribute`). Nothing of ours is
-  drawn into the website.
+- In a window the title bar is the program's own (`bar.rs`), 40 pixels at 100 % scale, above the webview; in fullscreen
+  there is none. It is drawn with GDI, not as a second webview: it needs no browser process, stays when the browser crashes, and
+  nothing of ours is drawn into the website. Windows is told which part is what (`WM_NCHITTEST`), so dragging, snapping and
+  double-clicking are Windows' own, and its buttons send the usual `WM_SYSCOMMAND`. Setup and About have the same bar with
+  only an X.
 - Starts on the configured URL. `start_url` is the only required setting.
 - **No settings file** (and no `--url`): a setup window asks for the website, the log folder, whether to log requests and what the second screen shows, saves them and starts
   the kiosk. People should not have to edit the file. The same
@@ -161,7 +169,7 @@ Staying up:
   click on the icon or Show in its menu brings it back. Quit closes the program; so do `exit_hotkey`, for when the kiosk
   covers the tray, and a tool that asks it to (`WM_CLOSE`). With `tray = false` the X closes it.
 - **Tray icon**: its menu has Toggle Fullscreen, Website, Logs and Second Screen…, Run on System Startup (an entry for the signed-in
-  Windows user, the one Task Manager shows), About (version, author and GitHub repo in a small window) and Quit. Fullscreen and startup are saved in `kioskbrowser.toml` too,
+  Windows user, the one Task Manager shows), About (logo, version, and the author's mail address and GitHub repo, which open in the programs of Windows; nothing else opens from there) and Quit. Fullscreen and startup are saved in `kioskbrowser.toml` too,
   comments kept. The F11 key saves nothing: the next start is as the settings say. With `startup = true` every start adds the entry if it is
   missing or was switched off in Task Manager; `false` removes nothing by itself. In fullscreen the kiosk covers the tray. A visitor with a keyboard
   could press F11 and reach it: such a kiosk needs `fullscreen_hotkey = ""`, or `tray = false`.
@@ -174,7 +182,7 @@ The second screen (`second.rs`, off by default):
   Pop-ups, downloads and permissions are refused.
 - **It never disturbs the website.** It opens two seconds after it. No second monitor (or a mirrored one) is a line in
   the events log. When Windows tells of a change of monitors the window goes, moves or comes back, so it can't end up over the
-  website. A page that can't be loaded leaves the screen dark and is tried again every `retry_seconds`; after a crash
+  website. A page that can't be loaded is replaced by a message with the reason and is tried again every `retry_seconds`; after a crash
   only this webview is built anew.
 - **Photos**: listed on a background thread every 15 seconds, in File Explorer's order. The browser reads them from the
   folder itself (a virtual host only this page can use). Whole, never cropped; at most two are held; the transitions

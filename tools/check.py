@@ -94,6 +94,7 @@ def received(entry):
 
 
 homes = []
+DEBUGGED = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={DEBUG} --remote-allow-origins=*"}
 tried_entries = []
 user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
 kernel32.OpenProcess.restype = ctypes.c_void_p
@@ -204,6 +205,26 @@ def type_in(url, log, logged=True, only=False):
     return f"at('logged').checked = {json.dumps(logged)}; at('only').checked = {json.dumps(only)}; at('url').value = {json.dumps(url)}; at('log').value = {json.dumps(str(log))}; document.querySelector('.main').click(); 'sent'"
 
 
+def without_webview():
+    """As on a Windows 10 without it: the browser is looked for in a folder that is empty."""
+    print("-- no WebView2")
+    home = pathlib.Path(tempfile.mkdtemp(prefix="kioskbrowser-check-"))
+    homes.append(home)
+    shutil.copy(EXE, home / "kioskbrowser.exe")
+    kiosk = start(home, "--url", f"http://localhost:{PORT}/", WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=str(home))
+    time.sleep(2)
+    window, _ = window_of(kiosk.pid)
+    text = ctypes.create_unicode_buffer(400)
+    user32.GetDlgItemTextW(window, 0xFFFF, text, 400)
+    expect("says what is missing", "WebView2" in text.value, text.value)
+    user32.PostMessageW(window, 0x0111, 7, 0)  # No: Yes would open a browser here
+    try:
+        expect("and ends", kiosk.wait(5) == 0)
+    except subprocess.TimeoutExpired:
+        kiosk.kill()
+        expect("and ends", False)
+
+
 def newest_wins():
     """Copies in three folders, one after the other. The second hangs when the third comes."""
     print("-- started again while running")
@@ -243,8 +264,7 @@ def first_time():
     homes.append(home)
     shutil.copy(EXE, home / "kioskbrowser.exe")
     toml, logs = home / "kioskbrowser.toml", home / "my logs"
-    env = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={DEBUG} --remote-allow-origins=*"}
-    kiosk = start(home, **env)
+    kiosk = start(home, **DEBUGGED)
     running = lambda: [pid for pid, line in processes(home).items() if "msedgewebview2" not in line]
     events = lambda: "".join(path.read_text("utf-8") for path in logs.glob("events-*.log"))
 
@@ -426,6 +446,18 @@ def second_screen():
     (home / "kioskbrowser.toml").write_text(toml % ("website", "fade"))
     kiosk = start(home)
     expect("web page: not there yet is noted", until(lambda: "second screen page can't be loaded" in events()), events())
+
+    def corner():
+        # In real pixels: with another scale on each monitor a corner in this script's own is outside the picture.
+        user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        before = user32.SetThreadDpiAwarenessContext(-4)
+        user32.GetWindowRect(second_window(kiosk.pid), rect)
+        user32.SetThreadDpiAwarenessContext(before)
+        x, y = rect[0] + 10, rect[1] + 10
+        return ImageGrab.grab((x, y, x + 1, y + 1), all_screens=True).getpixel((0, 0))[:3]
+
+    expect("web page: says why, not blank", until(lambda: corner() == (22, 33, 63), 5), corner())
     pos = start_pos(port)
     try:
         expect("web page: comes by itself", until(lambda: "second screen page loaded" in events()), events())
@@ -558,6 +590,58 @@ def trouble():
     return results, events()
 
 
+def title_bar(handle):
+    """The bar the program draws: what Windows is told about it, and its buttons, pressed with messages only."""
+    user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    rect, client, corner = RECT(), RECT(), (ctypes.c_long * 2)()
+    user32.GetDpiForWindow.argtypes = [ctypes.c_void_p]
+    size = lambda length: length * user32.GetDpiForWindow(handle) // 96
+
+    def place(from_right, y):
+        user32.GetClientRect(handle, client)
+        corner[:] = [client[2] - size(from_right), size(y)]
+        user32.ClientToScreen(handle, corner)
+        return (corner[1] & 0xFFFF) << 16 | corner[0] & 0xFFFF
+
+    def is_at(from_right, y):
+        return user32.SendMessageW(handle, 0x0084, 0, place(from_right, y)) or 0
+
+    def press(button, from_right):
+        for message in (0x00A1, 0x00A2):
+            user32.PostMessageW(handle, message, button, place(from_right, 20))
+        time.sleep(0.8)
+
+    found = [is_at(*at) for at in ((20, 20), (66, 20), (112, 20), (300, 20))]
+    expect("close, maximize, minimize and a bar to drag", found == [20, 9, 8, 2], found)
+    page = ctypes.c_void_p(user32.FindWindowExW(handle, None, "WRY_WEBVIEW", None))
+
+    def page_below(bar):
+        user32.GetClientRect(handle, client)
+        corner[:] = [0, 0]
+        user32.ClientToScreen(handle, corner)
+        user32.GetWindowRect(page, rect)
+        return list(rect) == [corner[0], corner[1] + bar, corner[0] + client[2], corner[1] + client[3]]
+
+    expect("the page is right below it", page_below(size(40)), (list(rect), list(client)))
+    press(9, 66)
+    expect("maximizes", bool(user32.IsZoomed(handle)) and page_below(size(40)), (list(rect), list(client)))
+    picture("maximized.png")
+    press(9, 66)
+    expect("and back", not user32.IsZoomed(handle) and page_below(size(40)), (list(rect), list(client)))
+    thread = user32.GetWindowThreadProcessId(handle, None)
+    user32.PostThreadMessageW(thread, 0x0312, 2, 0)  # what F11 makes
+    time.sleep(0.8)
+    expect("no bar in fullscreen", page_below(0), (list(rect), list(client)))
+    user32.PostThreadMessageW(thread, 0x0312, 2, 0)
+    time.sleep(0.8)
+    expect("there again in a window", page_below(size(40)), (list(rect), list(client)))
+    press(20, 20)
+    expect("its X hides the window", not user32.IsWindowVisible(handle))
+    user32.PostMessageW(handle, 0x8001, 1, 0x0202)
+    time.sleep(0.7)
+    expect("and the icon brings it back", bool(user32.IsWindowVisible(handle)))
+
+
 def everything():
     print("-- a bit of everything, and sales that leave for the receipt at once")
     old_day = lambda log: (log / "net-2020-01-01.jsonl").write_text(json.dumps(OLD) + '\n{"cut of')
@@ -611,7 +695,7 @@ def everything():
     expect("no secret in the events", "S3CRET" not in events)
 
     print("-- wrong settings")
-    events = fullscreen('start_url = "https://pos.example.com"\n[window]\nfulscreen = true\n', 3, "settings.png", 0x2B2410)
+    events = fullscreen('start_url = "https://pos.example.com"\n[window]\nfulscreen = true\n', 3, "settings.png", 0x3F2116)
     expect("named in the log", "settings not usable" in events and "fulscreen" in events, events)
 
     print("-- network log turned off")
@@ -632,7 +716,7 @@ def everything():
     homes.append(home)
     shutil.copy(EXE, home / "kioskbrowser.exe")
     (home / "kioskbrowser.toml").write_text(f'start_url = "http://localhost:{PORT}/"\n[window]\nfullscreen = false  # mine\n')
-    kiosk = start(home)
+    kiosk = start(home, **DEBUGGED)
     time.sleep(2.5)
     settings = (home / "kioskbrowser.toml").read_text()
     for _ in range(2):  # there and back
@@ -645,8 +729,9 @@ def everything():
     context = user32.GetDC(None)
     pixel = ctypes.WinDLL("gdi32").GetPixel(ctypes.c_void_p(context), (rect[0] + rect[2]) // 2, rect[1] + 12)
     user32.ReleaseDC(None, ctypes.c_void_p(context))
-    expect("the title bar in the program's color", pixel == 0x1F1A0A, hex(pixel))
+    expect("the title bar in the program's color", pixel == 0x30180F, hex(pixel))
     picture("window.png", tuple(rect))
+    title_bar(handle)
     texts = tray_menu(kiosk.pid, 0)
     expect("its items", texts == ["Toggle Fullscreen\tF11", "Run on System Startup", "Website, Logs and Second Screen…", "", "About", "Quit"], texts)
     time.sleep(1)
@@ -657,17 +742,18 @@ def everything():
     # Now it fills the screen: About must come in front of it, once, and close again.
     handle, _ = window_of(kiosk.pid)
     tray_menu(kiosk.pid, 5, handle)
-    time.sleep(0.7)
-    about = ctypes.c_void_p(user32.FindWindowW("#32770", "About Kiosk Browser"))
-    text = ctypes.create_unicode_buffer(200)
-    user32.GetDlgItemTextW(about, 0xFFFF, text, 200)
+    time.sleep(1.5)
+    about = ctypes.c_void_p(user32.FindWindowW(None, "About Kiosk Browser"))
+    text = form_does("document.body.innerText") or ""
     version = tomllib.loads((ROOT / "Cargo.toml").read_text("utf-8"))["workspace"]["package"]["version"]
-    expect("About tells version and author", text.value == f"Kiosk Browser\nVersion {version}\n\nAuthor: builtwithrust@gmail.com\nGitHub: https://github.com/builtwithrust/kioskbrowser", text.value)
+    expect("About tells version and author", text.split() == f"Kiosk Browser Version {version} Author: builtwithrust@gmail.com GitHub: https://github.com/builtwithrust/kioskbrowser".split(), text)
+    links = form_does("[...document.links].map(link => link.href).join(' ')")  # not clicked: that would open programs here
+    expect("its links", links == "mailto:builtwithrust@gmail.com https://github.com/builtwithrust/kioskbrowser", links)
     expect("in front of the kiosk", bool(about) and bool(user32.GetWindowLongW(about, -20) & 8))
     picture("about.png")
     tray_menu(kiosk.pid, 5, handle)
     time.sleep(0.5)
-    expect("only one", not user32.FindWindowExW(None, about, "#32770", "About Kiosk Browser"))
+    expect("only one", not user32.FindWindowExW(None, about, None, "About Kiosk Browser"))
     user32.PostMessageW(about, 0x0010, 0, 0)
     time.sleep(0.5)
     expect("About closes, the kiosk stays", not user32.IsWindow(about) and kiosk.poll() is None)
@@ -693,9 +779,10 @@ def everything():
         kiosk.kill()
         expect("quits", False)
     events = "".join(path.read_text("utf-8") for path in (home / "logs").glob("events-*.log"))
-    expect("noted in the log", events.count("fullscreen switched fullscreen=true") == 2 and "quit from the tray menu" in events, events)
+    expect("noted in the log", events.count("fullscreen switched fullscreen=true") == 3 and "quit from the tray menu" in events, events)
 
     first_time()
+    without_webview()
     newest_wins()
 
 

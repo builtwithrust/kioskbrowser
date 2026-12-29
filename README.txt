@@ -1,16 +1,21 @@
 KIOSK BROWSER
 =============
 
-Shows one website, such as a point of sale, on the whole screen of a
-Windows 11 kiosk, and keeps a daily record of what the website sends and
-receives. The record helps settle questions about a sale, such as a wrong
-amount or wrong change.
+Runs one website on the whole screen of a Windows computer and logs what the
+website sends and receives. When something goes wrong, you can look up
+what happened and open it in Edge or Chrome as a HAR file.
+
+It works for any website that has to stay on a screen, such as a check-in
+desk, an info point or a point of sale. A second monitor can show photos or
+another web page.
 
 
 WHAT YOU NEED
 -------------
 
-- Windows 11, 64-bit. Nothing else has to be installed.
+- Windows 10 or 11, 64-bit. It is tested on Windows 11.
+- Microsoft's WebView2 Runtime. Windows 11 has it, and so do most Windows 10
+  computers. If it is missing, the program says so and where to get it.
 - A folder the program may write to, such as C:\KioskBrowser.
   Don't use "Program Files": the program can't write its logs there.
 
@@ -26,14 +31,15 @@ SETTING UP A KIOSK
    kioskbrowser.exe into it and open it there.
 3. Kiosk Browser starts and asks for its settings.
 4. Fill in the setup window:
-     Website address     the page to show, like https://pos.example.com
+     Website address     the page to show, like https://www.example.com
      Log folder          where the records go. As it is: "logs", beside the
                          program
-     Log requests        leave this on, or there is no record of any sale
+     Log requests        leave this on, or there is nothing to look at when
+                         something goes wrong
      Only XHR and fetch  off: everything the website loads is recorded.
      calls               On: smaller logs, without pages, scripts, styles,
-                         pictures and fonts. What the website asks and
-                         sends, such as a sale, is still there
+                         pictures and fonts. The calls the website makes
+                         and the forms it sends are still there
    The second screen has a page of its own there: see THE SECOND SCREEN.
 5. Choose "Save and start". The website now fills the screen.
 
@@ -51,23 +57,23 @@ CLOSING IT AND GETTING OUT OF FULLSCREEN
   Ctrl + Alt + Shift + Q   closes the program
   F11                      fullscreen on or off, until the next start
 
-In fullscreen, Alt+F4 does nothing, so that customers can't close it.
+In fullscreen, Alt+F4 does nothing, so that visitors can't close it.
 
 In a window, the X and the minimize button only hide the program. The
-website keeps running, and the green icon near the clock brings it back.
+website keeps running, and the icon near the clock brings it back.
 
 
 THE SECOND SCREEN
 -----------------
 
-With a second monitor, the kiosk can show photos or a web page to the
-customer, such as adverts or a menu with prices, while the website stays on
-the main one.
+With a second monitor, the kiosk can show photos or another web page there
+while the website stays on the main one. In a shop, for example, customers
+can see a menu with prices or adverts.
 
 1. Press Windows + P and choose "Extend". With "Duplicate" both monitors
    show the same, and there is no second screen to use.
-2. Right-click the green icon, choose "Website, Logs and Second Screen..."
-   and open the "Second screen" page.
+2. Right-click the icon near the clock, choose "Website, Logs and Second
+   Screen..." and open the "Second screen" page.
 3. Choose what to show:
      Photos from a folder   one after the other, in the order File Explorer
                             shows them by name. Choose the folder, how many
@@ -96,8 +102,8 @@ THE ICON NEAR THE CLOCK
 Fullscreen covers the icon: press F11 first. If you don't see the icon,
 click the small arrow (^) beside the clock.
 
-The icon is a small green screen on a stand. Click the icon to show
-the window. Right-click it for the menu:
+The icon is a K in four colors on dark blue. Click it to show the window.
+Right-click it for the menu:
 
   Show                         only there while the window is hidden
   Toggle Fullscreen            on or off, also for the next starts
@@ -118,27 +124,27 @@ There is one record per day in the log folder:
   net-2026-12-27.har.gz      earlier days, compressed
   events-2026-12-28.log      starts, stops, errors, connection problems
 
-- Passwords, sign-in data and card numbers are hidden. Amounts, items and
-  order numbers can be read, so treat the logs as confidential.
+- Passwords, sign-in data and card numbers are hidden. The rest can be
+  read, such as names, orders and amounts, so treat the logs as confidential.
 - The program never deletes a log. Something else has to clean up old ones,
   or the disk fills up. Leave today's files alone.
 - If the disk is nearly full, logging pauses and the website goes on. The
   events log says so.
 
 
-FINDING A SALE
---------------
+LOOKING INTO A PROBLEM
+----------------------
 
 Open the program's folder in File Explorer, type cmd in the address bar and
-press Enter. The kiosk can go on selling meanwhile.
+press Enter. The website keeps running meanwhile.
 
-By order number:
+By something that was in it, such as an order number:
 
-  kioskbrowser export --date 2026-12-28 --text-contains ORD-10482 --out sale.har
+  kioskbrowser export --date 2026-12-28 --text-contains ORD-10482 --out found.har
 
 By time (the kiosk's own clock):
 
-  kioskbrowser export --from "2026-12-28 14:00" --to "2026-12-28 14:30" --out sale.har
+  kioskbrowser export --from "2026-12-28 14:00" --to "2026-12-28 14:30" --out found.har
 
 Only what failed that day:
 
@@ -167,7 +173,7 @@ Notepad, save it and start the program again. Some useful ones:
   [window]
   monitor = 1                  0 is the main screen, 1 the next one
   exit_hotkey = ""             turns Ctrl+Alt+Shift+Q off
-  fullscreen_hotkey = ""       turns F11 off, for a kiosk where customers
+  fullscreen_hotkey = ""       turns F11 off, for a kiosk where visitors
                                can reach a keyboard
 
   [second_screen]
@@ -229,16 +235,21 @@ It closed when it was opened a second time
   folder.
 
 It does not start with Windows
-  Right-click the green icon and see whether "Run on System Startup" is
-  ticked. It counts for the Windows account that is signed in.
+  Right-click the icon near the clock and see whether "Run on System
+  Startup" is ticked. It counts for the Windows account that is signed in.
 
 There are no net- files in the log folder
-  Logging is off. Right-click the green icon, choose "Website, Logs and
-  Second Screen..." and turn on "Log requests".
+  Logging is off. Right-click the icon near the clock, choose "Website,
+  Logs and Second Screen..." and turn on "Log requests".
 
 Nothing on the second monitor, or the same as on the main one
   Press Windows + P and choose "Extend". The events file says "second screen
   not shown" when Windows has no second monitor.
+
+The second monitor says "This page can't be shown right now"
+  The reason is below it. "certificate" means the browser does not trust
+  the website: use the exact name the certificate was made for, not a number
+  like 192.0.2.10, and have an expired certificate renewed.
 
 Anything else: look at the end of today's events file in the log folder, and
 send that file along when you ask for help.
@@ -250,5 +261,5 @@ AUTHOR
 Author: builtwithrust@gmail.com
 GitHub: https://github.com/builtwithrust/kioskbrowser
 
-Never put a log file on GitHub: it holds sales, and everybody can read it
-there.
+Never put a log file on GitHub: it holds what people did on your website,
+and everybody can read it there.

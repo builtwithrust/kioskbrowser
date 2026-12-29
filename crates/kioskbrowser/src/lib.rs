@@ -1,10 +1,13 @@
 //! The Windows side of Kiosk Browser.
 
+#[cfg(windows)]
 mod about;
 pub mod settings;
 
 #[cfg(windows)]
 pub mod app;
+#[cfg(windows)]
+mod bar;
 #[cfg(windows)]
 pub mod capture;
 #[cfg(windows)]

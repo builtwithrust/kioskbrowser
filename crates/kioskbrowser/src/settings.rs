@@ -349,13 +349,13 @@ fn with(text: &str, (table, name, new): &Change<'_>) -> Result<String, String> {
     Ok(format!("{mark}{out}"))
 }
 
-/// What somebody typed as the website, made into an address that works. `pos.example.com` is enough.
+/// What somebody typed as the website, made into an address that works. `www.example.com` is enough.
 pub fn web_address(text: &str) -> Result<String, String> {
     let text = text.trim();
     let (scheme, rest) = text.split_once("://").unwrap_or(("https", text));
     let scheme = scheme.to_ascii_lowercase();
     if rest.is_empty() || rest.starts_with(['/', '?', '#', ':']) {
-        return Err("Type the address of the website, like https://pos.example.com".into());
+        return Err("Type the address of the website, like https://www.example.com".into());
     }
     if !matches!(scheme.as_str(), "https" | "http") {
         return Err("The address must begin with https:// or http://".into());
@@ -444,7 +444,7 @@ pub fn load(options: &Options, home: &Path) -> Result<Settings, String> {
     }
     if settings.start_url.is_empty() {
         return Err(format!(
-            "{shown}: start_url is missing. Example: start_url = \"https://pos.example.com\""
+            "{shown}: start_url is missing. Example: start_url = \"https://www.example.com\""
         ));
     }
     if !["http://", "https://"]

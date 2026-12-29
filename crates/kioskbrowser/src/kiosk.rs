@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use netlog::{Ask, CONSOLE, Handle, Level, NAMES, Side};
+use tao::event::WindowEvent;
 use tao::event_loop::EventLoopProxy;
 use tao::monitor::MonitorHandle;
 use tao::platform::windows::WindowExtWindows;
@@ -17,6 +18,7 @@ use wry::{
     WebViewExtWindows,
 };
 
+use crate::bar::Bar;
 use crate::keeper::{self, Crashes, Repair};
 use crate::settings::{Browser, Feature, Settings};
 use crate::{capture, form, lockdown, screen, second, tray};
@@ -51,6 +53,7 @@ pub struct Kiosk {
     /// Why the settings can't be used: shown instead of a website.
     problem: Option<String>,
     window: Window,
+    bar: Bar,
     monitor: Option<MonitorHandle>,
     fullscreen: bool,
     context: WebContext,
@@ -87,6 +90,7 @@ impl Kiosk {
             context: WebContext::new(Some(data)),
             settings,
             problem,
+            bar: Bar::new(&window, "Kiosk Browser", true),
             window,
             monitor,
             view: None,
@@ -145,6 +149,7 @@ impl Kiosk {
             None => blank.with_url("about:blank"),
         };
         let view = first
+            .with_bounds(self.bar.below(&self.window))
             .with_devtools(allows(Feature::Devtools))
             .with_hotkeys_zoom(allows(Feature::Zoom))
             .with_back_forward_navigation_gestures(allows(Feature::Swipe))
@@ -176,7 +181,7 @@ impl Kiosk {
                 downloads.event(Level::Info, format!("download {what} url={url}"));
                 may_download
             })
-            .build(&self.window)?;
+            .build_as_child(&self.window)?;
 
         let core = view.webview();
         lockdown::guard_closing(self.window.hwnd(), &view.controller())?;
@@ -229,6 +234,13 @@ impl Kiosk {
             // Selling goes on, logged or not.
             let _ = proxy.send_event(Do::Open);
         })
+    }
+
+    /// About its own window.
+    pub fn hear(&self, event: &WindowEvent<'_>) {
+        if let Some(view) = &self.view {
+            self.bar.hear(event, &self.window, view);
+        }
     }
 
     pub fn is_fullscreen(&self) -> bool {
@@ -392,11 +404,15 @@ impl Kiosk {
 
     pub fn show(&self) {
         lockdown::lock_closing(self.fullscreen);
+        self.bar.set_shown(!self.fullscreen);
         self.window.set_always_on_top(self.fullscreen);
         self.window.set_fullscreen(
             self.fullscreen
                 .then(|| Fullscreen::Borderless(self.monitor.clone())),
         );
+        if let Some(view) = &self.view {
+            self.bar.fit(&self.window, view);
+        }
         self.window.set_visible(true);
         self.window.set_minimized(false);
         self.window.set_focus();

@@ -4,12 +4,12 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_TYPE_DISK, FILE_TYPE_PIPE, GetDiskFreeSpaceExW, GetFileType,
 };
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
     SetStdHandle,
@@ -17,26 +17,58 @@ use windows::Win32::System::Console::{
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
 };
-use windows::core::HSTRING;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SW_SHOWNORMAL,
+};
+use windows::core::{HSTRING, w};
 
-/// The title bar in the colours of our own pages. Still the one of Windows: the page below it is somebody else's website,
-/// so nothing of ours is drawn into that.
-pub fn title_bar(window: isize) {
+/// Of the title bar (`bar.rs`). Our own pages are a little lighter (`screen.rs`).
+pub const NAVY: u32 = 0x0f_18_30;
+
+/// The thin line around a window, and its menu, in the colours of the title bar.
+pub fn border(window: isize) {
     let window = HWND(window as *mut _);
     let set = |what, value: u32| unsafe {
-        // Only looks: without it the bar is as Windows makes it.
+        // Only looks: without it they are as Windows makes it.
         let _ = DwmSetWindowAttribute(window, what, std::ptr::from_ref(&value).cast(), 4);
     };
-    // Dark: light signs on minimize, maximize and close.
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
-    set(DWMWA_CAPTION_COLOR, color(0x0a_1a_1f).0);
-    set(DWMWA_TEXT_COLOR, color(0xff_ff_ff).0);
-    set(DWMWA_BORDER_COLOR, color(0x2b_43_4b).0);
+    set(DWMWA_BORDER_COLOR, color(0x3a_4a_75).0);
 }
 
 /// Written as on a web page, red first; Windows wants blue first.
-fn color(rgb: u32) -> COLORREF {
+pub fn color(rgb: u32) -> COLORREF {
     COLORREF(rgb.swap_bytes() >> 8)
+}
+
+/// In the program Windows uses for it: the browser, or the one for mail. On a thread of its own, as that may take long to
+/// start and the website goes on.
+pub fn open(address: String) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let address = HSTRING::from(address);
+        ShellExecuteW(None, w!("open"), &address, None, None, SW_SHOWNORMAL);
+        if com {
+            CoUninitialize();
+        }
+    })
+}
+
+const WEBVIEW: &str = "Kiosk Browser needs the Microsoft Edge WebView2 Runtime, which is not on this computer.
+
+It is free, from Microsoft. Open the download page now? Install the \"Evergreen\" one, then start Kiosk Browser again.";
+
+/// Says that the part of Windows that shows websites is missing, and where to get it.
+pub fn ask_for_webview() {
+    let how = MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND;
+    unsafe {
+        let answer = MessageBoxW(None, &HSTRING::from(WEBVIEW), w!("Kiosk Browser"), how);
+        if answer == IDYES {
+            // Waited for: the program ends after this.
+            let _ = open("https://developer.microsoft.com/microsoft-edge/webview2/".into()).join();
+        }
+    }
 }
 
 /// Bytes this user may still write where `dir` is.

@@ -10,9 +10,12 @@ use netlog::{Folder, Handle, Level, Log, Redactor, Rules};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::monitor::MonitorHandle;
-use tao::platform::windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowExtWindows};
+use tao::platform::windows::{
+    EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows, WindowExtWindows,
+};
 use tao::window::{Icon, WindowBuilder};
 
+use crate::about::About;
 use crate::form::{Form, Now, Outcome};
 use crate::instance::Only;
 use crate::keeper::Repair;
@@ -21,7 +24,7 @@ use crate::second::Second;
 use crate::settings::{self, LogSettings, Options, Settings};
 use crate::startup::Startup;
 use crate::tray::{Item, Tray};
-use crate::{about, hotkey, system};
+use crate::{hotkey, system};
 
 const EXIT: i32 = 1;
 const FULLSCREEN: i32 = 2;
@@ -33,6 +36,11 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     // The name is another one only for `tools/check.py`, which runs several at once and beside a real one.
     let trial = std::env::var("KIOSKBROWSER_INSTANCE").ok();
     let only = Only::take(trial.as_deref().unwrap_or("kioskbrowser"))?;
+    // Windows 11 brings it along; on Windows 10 it can be missing, and then there would only be an empty window.
+    if wry::webview_version().is_err() {
+        system::ask_for_webview();
+        return Ok(());
+    }
     let startup = Rc::new(Startup::new(&exe, &args, trial.as_deref()));
 
     let mut builder = EventLoopBuilder::<Do>::with_user_event();
@@ -138,9 +146,11 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let window = WindowBuilder::new()
         .with_title("Kiosk Browser")
         .with_window_icon(icon)
+        // The bar is drawn by the program (`bar.rs`).
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
         .with_visible(false)
         .build(&event_loop)?;
-    system::title_bar(window.hwnd());
 
     if settings.startup && !startup.is_on() {
         set_startup(&startup, true, &events);
@@ -212,7 +222,26 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     };
     let asks = event_loop.create_proxy();
     let (mut form, mut args): (Option<Form>, _) = (None, args);
+    let mut about: Option<About> = None;
     event_loop.run(move |event, target, flow| {
+        if let Event::WindowEvent {
+            window_id, event, ..
+        } = &event
+        {
+            if *window_id == kiosk.window().id() {
+                kiosk.hear(event);
+            } else if let Some(form) = form
+                .as_ref()
+                .filter(|form| form.window().id() == *window_id)
+            {
+                form.hear_window(event);
+            } else if let Some(about) = about
+                .as_ref()
+                .filter(|about| about.window().id() == *window_id)
+            {
+                about.hear(event);
+            }
+        }
         match event {
             Event::UserEvent(Do::Open) => kiosk.start_page(),
             Event::UserEvent(Do::Go(url)) => kiosk.go(&url),
@@ -306,7 +335,18 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 }
                 fullscreen_key(true);
             }
-            Event::UserEvent(Do::Chosen(Item::About)) => about::show(),
+            Event::UserEvent(Do::Chosen(Item::About)) => {
+                if let Some(about) = &about {
+                    about.window().set_focus();
+                } else {
+                    let (args, data) = (browser_args(&now.browser), home.join("data"));
+                    match About::open(target, kiosk.window(), args, data, events.clone()) {
+                        Ok(opened) => about = Some(opened),
+                        Err(error) => events
+                            .event(Level::Error, format!("About not opened error=\"{error}\"")),
+                    }
+                }
+            }
             Event::UserEvent(Do::Chosen(Item::Quit)) => {
                 events.event(Level::Info, "quit from the tray menu");
                 *flow = ControlFlow::Exit;
@@ -320,6 +360,16 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 .is_some_and(|form| form.window().id() == window_id) =>
             {
                 form = None;
+            }
+            Event::WindowEvent {
+                window_id,
+                event: WindowEvent::CloseRequested,
+                ..
+            } if about
+                .as_ref()
+                .is_some_and(|about| about.window().id() == window_id) =>
+            {
+                about = None;
             }
             // Also asked of the second screen: nobody can click that, so it is a tool, and it means the program.
             Event::WindowEvent {
@@ -395,6 +445,9 @@ fn first_time(
     let (mut only, mut saved) = (Some(only), false);
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
+        if let (Event::WindowEvent { event, .. }, Some(form)) = (&event, &form) {
+            form.hear_window(event);
+        }
         let outcome = match event {
             Event::UserEvent(Do::Form(said)) => {
                 form.as_ref().map(|form| form.hear(said, &file, &home))

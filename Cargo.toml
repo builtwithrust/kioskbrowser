@@ -3,11 +3,12 @@ resolver = "3"
 members = ["crates/netlog", "crates/kioskbrowser"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 license = "MIT"
 authors = ["builtwithrust@gmail.com"]
 repository = "https://github.com/builtwithrust/kioskbrowser"
 edition = "2024"
+rust-version = "1.92"
 publish = false
 
 [workspace.dependencies]

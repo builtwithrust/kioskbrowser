@@ -4,6 +4,16 @@ The section of a version becomes the text of its release.
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-30
+
+- A new logo, and new colors to go with it in the program's own windows and messages.
+- The title bar is the program's own, with the logo and flat buttons. About is a window in the same style, and
+  its mail address and GitHub link can be clicked.
+- When its web page can't be loaded, the second monitor says so and why, such as a certificate that is not valid. It
+  stayed blank before.
+- Runs on Windows 10 too, and says where to get WebView2 when a computer does not have it. Tested on Windows 11 only.
+- The guide and the setup window describe what the program is for: debugging a website, on any kind of kiosk.
+
 ## [0.0.1] - 2026-12-29
 
 The first version.
