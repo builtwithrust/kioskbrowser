@@ -18,6 +18,8 @@ toml_edit.workspace = true
 tao = "0.38"
 wry = "0.58"
 # These two must be the versions wry itself uses, or its WebView2 objects have another type.
+# windows 0.63 and newer wait for wry, tao and webview2-com, so .github/dependabot.yml skips them. To watch:
+# https://github.com/tauri-apps/tao/pull/1461 and https://github.com/wravery/webview2-rs/pull/48
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
   "Win32_Foundation",

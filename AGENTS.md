@@ -41,6 +41,7 @@ Everything pushed is readable by everybody, for good. Before every push:
 - Never make a release or a tag by hand, and never replace the files of one that is out: raise the version.
 - **Dependabot** opens pull requests for newer libraries and actions (`.github/dependabot.yml`). A green build is not
   enough for `tao`, `wry`, `webview2-com` and `windows`: run `tools/check.py` on a real window before merging.
+  It skips `windows` 0.63 and newer until `wry` uses it: then remove that rule and raise them together.
 
 ## Rules for the program
 
