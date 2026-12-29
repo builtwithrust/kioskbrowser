@@ -1,6 +1,7 @@
 //! Hides sign-in secrets and card numbers before anything reaches disk. Where a text can't be read for sure,
 //! it hides too much rather than too little. Everything else stays exactly as it was sent.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -73,6 +74,28 @@ const DEPTH: u8 = 6;
 pub struct Redactor {
     headers: HashSet<String>,
     fields: HashSet<String>,
+}
+
+/// An object or list whose end has not come yet, while a text is read.
+#[derive(Default)]
+struct Open {
+    brace: u8,
+    /// Where it starts, when it is the value of a field called `value`.
+    value_from: Option<usize>,
+    /// One of its fields holds a secret's name.
+    secret: bool,
+    values: Vec<Range<usize>>,
+}
+
+impl Open {
+    fn close(self, end: usize, base: usize, outer: &mut [Open], hide: &mut Vec<Range<usize>>) {
+        if self.secret {
+            hide.extend(self.values);
+        }
+        if let (Some(from), Some(outer)) = (self.value_from, outer.last_mut()) {
+            outer.values.push(base + from..base + end);
+        }
+    }
 }
 
 impl Redactor {
@@ -401,72 +424,12 @@ impl Redactor {
 
     /// `{"name": "password", "value": "..."}` in a text that is no JSON as a whole. None: there is none.
     fn braces(&self, text: &str) -> Option<String> {
-        let mut hide: Vec<Range<usize>> = Vec::new();
-        // For every open brace: whether a name in it is a secret's, and its values.
-        let mut open: Vec<(bool, Vec<Range<usize>>)> = Vec::new();
-        let mut close = |(secret, values): (bool, Vec<Range<usize>>)| {
-            if secret {
-                hide.extend(values);
-            }
-        };
-        let mut at = 0;
-        while let Some(found) = text[at..].find(|c| is_word(c) || matches!(c, '{' | '}')) {
-            at += found;
-            match text.as_bytes()[at] {
-                b'{' => {
-                    open.push((false, Vec::new()));
-                    at += 1;
-                }
-                b'}' => {
-                    at += 1;
-                    if let Some(object) = open.pop() {
-                        close(object);
-                    }
-                }
-                _ => {
-                    let end = text[at..]
-                        .find(|c| !is_word(c))
-                        .map_or(text.len(), |len| at + len);
-                    let word = &text[at..end];
-                    at = end;
-                    let Some((secret, values)) = open.last_mut() else {
-                        continue;
-                    };
-                    let label = LABELS.contains(&plain(word).as_str());
-                    if !label && !is_value(word) {
-                        continue;
-                    }
-                    let Some((skip, len)) = secret_after("", word, &text[end..], false) else {
-                        continue;
-                    };
-                    let start = end + skip;
-                    let mut value = start..start + len;
-                    // Without quotes it ends with its place in the list.
-                    if !text[..start].ends_with(['"', '\''])
-                        && !text[start..].starts_with(['{', '['])
-                    {
-                        let len = text[value.clone()]
-                            .find([',', '}', ']', ';'])
-                            .unwrap_or(len);
-                        value.end = start + len;
-                    }
-                    if label {
-                        *secret |= self.names_secret(word, &text[value.clone()]);
-                    } else if !value.is_empty() {
-                        values.push(value.clone());
-                    }
-                    // A list or object can hold names of its own.
-                    if !text[start..].starts_with(['{', '[']) {
-                        at = value.end;
-                    }
-                }
-            }
-        }
-        open.into_iter().for_each(&mut close);
+        let mut hide = Vec::new();
+        self.find_beside(text, 0, DEPTH, &mut hide);
         if hide.is_empty() {
             return None;
         }
-        hide.sort_by_key(|at| at.start);
+        hide.sort_by_key(|at| (at.start, Reverse(at.end)));
         let (mut out, mut kept) = (String::with_capacity(text.len()), 0);
         for at in hide {
             // Inside one that is hidden already.
@@ -478,6 +441,136 @@ impl Redactor {
             kept = at.end;
         }
         Some(out + &text[kept..])
+    }
+
+    /// Adds where the values to hide are. `base`: where this text starts in the whole one. Reads it once, forward.
+    fn find_beside(&self, text: &str, base: usize, depth: u8, hide: &mut Vec<Range<usize>>) {
+        let bytes = text.as_bytes();
+        let mut open: Vec<Open> = Vec::new();
+        // The next bracket is the value of a field called `value`.
+        let mut is_a_value = false;
+        // A quote can start a text here, unlike the one in `don't`.
+        let mut may_quote = true;
+        let mut at = 0;
+        while at < text.len() {
+            match bytes[at] {
+                brace @ (b'{' | b'[') => {
+                    open.push(Open {
+                        brace,
+                        value_from: std::mem::take(&mut is_a_value).then_some(at),
+                        ..Open::default()
+                    });
+                    may_quote = true;
+                    at += 1;
+                }
+                brace @ (b'}' | b']') => {
+                    at += 1;
+                    may_quote = false;
+                    let opening = if brace == b'}' { b'{' } else { b'[' };
+                    // A `]` that closes nothing is passed over; a `}` also ends the lists left open in it.
+                    if open.last().is_some_and(|last| last.brace == opening) || brace == b'}' {
+                        while let Some(last) = open.pop() {
+                            let done = last.brace == opening;
+                            last.close(at, base, &mut open, hide);
+                            if done {
+                                break;
+                            }
+                        }
+                    }
+                }
+                b'"' | b'\'' | b'\\' => {
+                    let slashes = run_of_slashes(&text[at..]);
+                    let quote = at + slashes;
+                    if !may_quote || !matches!(bytes.get(quote), Some(b'"' | b'\'')) {
+                        at = quote + usize::from(slashes == 0);
+                        continue;
+                    }
+                    let start = quote + 1;
+                    let (len, after) = quoted_len(&text[start..], bytes[quote], slashes);
+                    may_quote = false;
+                    // A field's name is read as any other word.
+                    if text[start + after..].trim_start().starts_with(':') {
+                        at = start;
+                        continue;
+                    }
+                    self.find_inside(&text[start..start + len], base + start, depth, hide);
+                    at = start + after;
+                }
+                b',' | b':' | b'(' | b'=' => {
+                    may_quote = true;
+                    at += 1;
+                }
+                byte if byte.is_ascii_whitespace() => at += 1,
+                _ => {
+                    may_quote = false;
+                    let Some(end) = text[at..].find(|c| !is_word(c)).filter(|len| *len > 0) else {
+                        // No word: one sign, or the last word, with nothing behind it.
+                        let c = text[at..].chars().next().unwrap_or_default();
+                        at = if is_word(c) {
+                            text.len()
+                        } else {
+                            at + c.len_utf8()
+                        };
+                        continue;
+                    };
+                    let word = &text[at..at + end];
+                    at += end;
+                    let label = LABELS.contains(&plain(word).as_str());
+                    let Some(object) = open.last_mut().filter(|last| last.brace == b'{') else {
+                        continue;
+                    };
+                    if !label && !is_value(word) {
+                        continue;
+                    }
+                    let Some(from) = value_from(text, at) else {
+                        continue;
+                    };
+                    at = from;
+                    let slashes = run_of_slashes(&text[from..]);
+                    let quote = from + slashes;
+                    let (value, after) = match bytes.get(quote) {
+                        Some(b'{' | b'[') if slashes == 0 => {
+                            is_a_value = !label;
+                            continue;
+                        }
+                        Some(b'"' | b'\'') => {
+                            let start = quote + 1;
+                            let (len, after) = quoted_len(&text[start..], bytes[quote], slashes);
+                            (start..start + len, start + after)
+                        }
+                        _ => {
+                            let end = text[from..]
+                                .find([',', '}', ']', ';', '\r', '\n'])
+                                .map_or(text.len(), |len| from + len);
+                            (from..end, end)
+                        }
+                    };
+                    let inner = &text[value.clone()];
+                    if label {
+                        object.secret |= self.names_secret(word, inner);
+                    } else if !inner.is_empty() {
+                        object.values.push(base + value.start..base + value.end);
+                    }
+                    self.find_inside(inner, base + value.start, depth, hide);
+                    at = after;
+                }
+            }
+        }
+        while let Some(last) = open.pop() {
+            last.close(text.len(), base, &mut open, hide);
+        }
+    }
+
+    /// A quoted text can hold a document of its own.
+    fn find_inside(&self, text: &str, base: usize, depth: u8, hide: &mut Vec<Range<usize>>) {
+        if !text.contains('{') {
+            return;
+        }
+        match depth.checked_sub(1) {
+            Some(depth) => self.find_beside(text, base, depth, hide),
+            // Wrapped deeper than anyone does by accident.
+            None => hide.push(base..base + text.len()),
+        }
     }
 
     /// `<input name="password" value="...">`, in any order, `<add key="password">...</add>`, and both
@@ -773,8 +866,8 @@ fn attributes(text: &str, from: usize) -> (Vec<(&str, Range<usize>)>, usize) {
 fn secret_after(before: &str, word: &str, after: &str, wide: bool) -> Option<(usize, usize)> {
     // <password>value</password>, also with a prefix or attributes
     let tag = before
-        .rfind('<')
-        .is_some_and(|at| before[at + 1..].chars().all(|c| is_word(c) || c == ':'));
+        .trim_end_matches(|c| is_word(c) || c == ':')
+        .ends_with('<');
     if tag {
         let open = after.find('>')?;
         if after[..open].ends_with('/') {
@@ -815,18 +908,9 @@ fn secret_after(before: &str, word: &str, after: &str, wide: bool) -> Option<(us
     let (skip, end) = match quoted {
         // `\"` inside a plain quoted value does not end it.
         Some(quote) => {
-            let inner = &value[quote.len()..];
-            let mut from = 0;
-            let end = loop {
-                match inner[from..].find(quote) {
-                    Some(len) if quote.len() == 1 && ends_escaped(&inner[..from + len]) => {
-                        from += len + 1
-                    }
-                    Some(len) => break from + len,
-                    None => break inner.len(),
-                }
-            };
-            (quote.len(), end)
+            let mark = quote.as_bytes()[quote.len() - 1];
+            let (len, _) = quoted_len(&value[quote.len()..], mark, quote.len() - 1);
+            (quote.len(), len)
         }
         None if value.starts_with(['[', '{']) => (0, bracketed(value)),
         None => {
@@ -841,6 +925,34 @@ fn secret_after(before: &str, word: &str, after: &str, wide: bool) -> Option<(us
         }
     };
     Some((at + skip, end))
+}
+
+fn run_of_slashes(text: &str) -> usize {
+    text.len() - text.trim_start_matches('\\').len()
+}
+
+/// The length of a quoted text, and with its closing quote. `slashes`: how many stand before its quotes, as in
+/// `{\"a\": \"b\"}` inside another text. A quote with more of them belongs to the text.
+fn quoted_len(text: &str, quote: u8, slashes: usize) -> (usize, usize) {
+    let mut run = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        if byte == b'\\' {
+            run += 1;
+            continue;
+        }
+        if byte == quote && (run / (slashes + 1)).is_multiple_of(2) {
+            return (at - run.min(slashes), at + 1);
+        }
+        run = 0;
+    }
+    (text.len(), text.len())
+}
+
+/// Where the value of a field starts, given the end of its name. None: it was no field's name.
+fn value_from(text: &str, name_end: usize) -> Option<usize> {
+    let rest = text[name_end..].trim_start_matches(['\\', '"', '\'']);
+    let rest = rest.trim_start().strip_prefix([':', '='])?;
+    Some(text.len() - rest.trim_start().len())
 }
 
 /// The length of a list or object, to its closing bracket or the end.
@@ -881,10 +993,6 @@ fn part_name(head: &str) -> Option<&str> {
 fn starts_with(text: &str, start: &str) -> bool {
     text.get(..start.len())
         .is_some_and(|text| text.eq_ignore_ascii_case(start))
-}
-
-fn ends_escaped(text: &str) -> bool {
-    (text.len() - text.trim_end_matches('\\').len()) % 2 == 1
 }
 
 fn is_word(c: char) -> bool {
@@ -1605,6 +1713,52 @@ mod tests {
             "var shop = {name: 'Ana', value: 3}; if (id) { value = 2 }",
         ] {
             assert_eq!(redactor.body(text, "text/plain"), text);
+        }
+    }
+
+    /// Braces and quotes inside a quoted text belong to it.
+    #[test]
+    fn braces_inside_quotes() {
+        let redactor = Redactor::new(&[], &[]);
+        for text in [
+            r#"42[{"name":"password","hint":"a } b","value":"X1"}]"#,
+            r#"42[{"value":"X1","hint":"{ { [","tags":["}","]"],"name":"password"},{"value":185.50}]"#,
+            r#"42[{"name":"password","hint":"\"} don't","value":"X1 \" X1"}]"#,
+            r#"42[{"name":"total","data":"{\"name\":\"password\",\"value\":\"X1 \\\" X1\"}","value":185.50}]"#,
+            r#"42[{"log":["{\"a\":\"}\",\"name\":\"pin\",\"value\":\"X1\"}"],"value":185.50}]"#,
+            r#"42["{\"password\":\"X1 \\\" X1\",\"total\":185.50}"]"#,
+        ] {
+            let clean = redactor.body(text, "text/plain");
+            assert!(!clean.contains("X1") && clean.contains(HIDDEN), "{clean}");
+            assert_eq!(clean.contains("185.50"), text.contains("185.50"), "{clean}");
+        }
+    }
+
+    /// Time grows with the length, not with its square: a sale must not wait behind a strange text.
+    #[test]
+    fn deep_and_broken_texts_are_quick() {
+        let redactor = Redactor::new(&[], &[]);
+        for part in [
+            r#"{"data":"#,
+            r#"{"data":["#,
+            "[",
+            "{",
+            "{name:\"",
+            "{name:'",
+            "{\"",
+            "{value:\\\"",
+            "}",
+            "password ",
+            "<a b=\"",
+        ] {
+            let text = format!("x{}", part.repeat(200_000 / part.len()));
+            let started = std::time::Instant::now();
+            redactor.body(&text, "text/plain");
+            assert!(
+                started.elapsed().as_secs() < 3,
+                "{part}: {:?}",
+                started.elapsed()
+            );
         }
     }
 }
