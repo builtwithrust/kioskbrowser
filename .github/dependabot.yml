@@ -8,6 +8,11 @@ updates:
     # Not on the day it comes out: a bad version is often withdrawn within days.
     cooldown:
       default-days: 7
+    ignore:
+      # wry, tao and webview2-com still use windows 0.62, and ours must be the same version as theirs. Take this away
+      # when a new wry uses a newer one: its pull request fails to build until then. crates/kioskbrowser/Cargo.toml says more.
+      - dependency-name: windows
+        versions: [">=0.63"]
     groups:
       # These must fit each other: wry decides which versions of the others work. The build fails if they don't.
       webview:
