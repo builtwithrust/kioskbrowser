@@ -164,7 +164,7 @@ Staying up:
   click on the icon or Show in its menu brings it back. Quit closes the program; so do `exit_hotkey`, for when the kiosk
   covers the tray, and a tool that asks it to (`WM_CLOSE`). With `tray = false` the X closes it.
 - **Tray icon**: its menu has Toggle Fullscreen, Website, Logs and Second Screen…, Run on System Startup (an entry for the signed-in
-  Windows user, the one Task Manager shows), About (logo, version, author and GitHub repo in a small window) and Quit. Fullscreen and startup are saved in `kioskbrowser.toml` too,
+  Windows user, the one Task Manager shows), About (logo, version, and the author's mail address and GitHub repo, which open in the programs of Windows; nothing else opens from there) and Quit. Fullscreen and startup are saved in `kioskbrowser.toml` too,
   comments kept. The F11 key saves nothing: the next start is as the settings say. With `startup = true` every start adds the entry if it is
   missing or was switched off in Task Manager; `false` removes nothing by itself. In fullscreen the kiosk covers the tray. A visitor with a keyboard
   could press F11 and reach it: such a kiosk needs `fullscreen_hotkey = ""`, or `tray = false`.

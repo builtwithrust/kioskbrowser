@@ -1,5 +1,6 @@
 //! The small window behind About in the tray menu: who made the program, and which version this is.
 
+use netlog::{Handle, Level};
 use tao::dpi::LogicalSize;
 use tao::event::WindowEvent;
 use tao::event_loop::EventLoopWindowTarget;
@@ -10,7 +11,7 @@ use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 use crate::bar::{self, Bar};
 use crate::form::in_the_middle;
 use crate::kiosk::Do;
-use crate::screen;
+use crate::{screen, system};
 
 const TITLE: &str = "About Kiosk Browser";
 
@@ -29,6 +30,7 @@ impl About {
         kiosk: &Window,
         browser_args: String,
         data: std::path::PathBuf,
+        events: Handle,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let window = WindowBuilder::new()
             .with_title(TITLE)
@@ -39,8 +41,8 @@ impl About {
             .with_minimizable(false)
             .with_maximizable(false)
             .with_resizable(false)
-            // In front of a kiosk that fills the screen too.
-            .with_always_on_top(true)
+            // In front of a kiosk that fills the screen; else a link's browser may come in front of it.
+            .with_always_on_top(kiosk.fullscreen().is_some())
             .with_owner_window(kiosk.hwnd())
             .with_visible(false)
             .build(target)?;
@@ -55,7 +57,14 @@ impl About {
             .with_browser_accelerator_keys(false)
             .with_default_context_menus(false)
             .with_devtools(false)
-            .with_navigation_handler(|url| url.starts_with("about:") || url.starts_with("data:"))
+            .with_navigation_handler(move |url| {
+                if screen::LINKS.contains(&url.as_str()) {
+                    events.event(Level::Info, format!("opened from About url={url}"));
+                    system::open(url);
+                    return false;
+                }
+                url.starts_with("about:") || url.starts_with("data:")
+            })
             .build_as_child(&window)?;
         window.set_visible(true);
         window.set_focus();

@@ -96,6 +96,12 @@ pre{{font:min(3vw,18px)/1.5 Consolas,monospace;white-space:pre-wrap;text-align:l
     )
 }
 
+/// What can be clicked in About. Nothing else leaves the program from there.
+pub const LINKS: [&str; 2] = [
+    concat!("mailto:", env!("CARGO_PKG_AUTHORS")),
+    env!("CARGO_PKG_REPOSITORY"),
+];
+
 /// Behind About in the tray menu.
 pub fn about() -> String {
     format!(
@@ -104,11 +110,13 @@ pub fn about() -> String {
 body{{margin:0;height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;
 background:#16213f;color:#fff;font:15px/1.5 "Segoe UI",sans-serif;cursor:default}}
 svg{{width:96px;height:96px}}h1{{font-size:24px;font-weight:600;margin:12px 0 0}}p{{margin:0;color:#c3cbe3;user-select:text}}
-#who{{margin-top:16px}}
-</style>{}<h1>Kiosk Browser</h1><p>Version {}</p><p id="who">Author: {}<br>GitHub: {}</p></html>"#,
+#who{{margin-top:16px}}a{{color:#8ab4f8}}a:hover{{color:#fff}}:focus-visible{{outline:2px solid #8ab4f8;outline-offset:2px}}
+</style>{}<h1>Kiosk Browser</h1><p>Version {}</p><p id="who">Author: <a href="{}">{}</a><br>GitHub: <a href="{}">{}</a></p></html>"#,
         include_str!("../../../assets/icon.svg"),
         env!("CARGO_PKG_VERSION"),
+        escaped(LINKS[0]),
         escaped(env!("CARGO_PKG_AUTHORS")),
+        escaped(LINKS[1]),
         escaped(env!("CARGO_PKG_REPOSITORY"))
     )
 }
@@ -282,11 +290,21 @@ mod tests {
         assert!(page.contains(&format!("Version {}<", env!("CARGO_PKG_VERSION"))));
         assert!(page.contains("<svg"));
         let readme = include_str!("../../../README.txt");
-        for known in [
-            "Author: builtwithrust@gmail.com",
-            "GitHub: https://github.com/builtwithrust/kioskbrowser",
+        for (what, known, link) in [
+            (
+                "Author",
+                "builtwithrust@gmail.com",
+                "mailto:builtwithrust@gmail.com",
+            ),
+            (
+                "GitHub",
+                "https://github.com/builtwithrust/kioskbrowser",
+                "https://github.com/builtwithrust/kioskbrowser",
+            ),
         ] {
-            assert!(page.contains(known) && readme.contains(known));
+            assert!(page.contains(&format!(r#"{what}: <a href="{link}">{known}</a>"#)));
+            assert!(readme.contains(&format!("{what}: {known}")));
+            assert!(LINKS.contains(&link));
         }
     }
 

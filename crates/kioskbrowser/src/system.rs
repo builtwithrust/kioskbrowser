@@ -9,6 +9,7 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Storage::FileSystem::{
     FILE_TYPE_DISK, FILE_TYPE_PIPE, GetDiskFreeSpaceExW, GetFileType,
 };
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
     SetStdHandle,
@@ -16,7 +17,9 @@ use windows::Win32::System::Console::{
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
 };
-use windows::core::HSTRING;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, w};
 
 /// Of the title bar (`bar.rs`). Our own pages are a little lighter (`screen.rs`).
 pub const NAVY: u32 = 0x0f_18_30;
@@ -35,6 +38,19 @@ pub fn border(window: isize) {
 /// Written as on a web page, red first; Windows wants blue first.
 pub fn color(rgb: u32) -> COLORREF {
     COLORREF(rgb.swap_bytes() >> 8)
+}
+
+/// In the program Windows uses for it: the browser, or the one for mail. On a thread of its own, as that may take long to
+/// start and the website goes on.
+pub fn open(address: String) {
+    std::thread::spawn(move || unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let address = HSTRING::from(address);
+        ShellExecuteW(None, w!("open"), &address, None, None, SW_SHOWNORMAL);
+        if com {
+            CoUninitialize();
+        }
+    });
 }
 
 /// Bytes this user may still write where `dir` is.

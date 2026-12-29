@@ -727,6 +727,8 @@ def everything():
     text = form_does("document.body.innerText") or ""
     version = tomllib.loads((ROOT / "Cargo.toml").read_text("utf-8"))["workspace"]["package"]["version"]
     expect("About tells version and author", text.split() == f"Kiosk Browser Version {version} Author: builtwithrust@gmail.com GitHub: https://github.com/builtwithrust/kioskbrowser".split(), text)
+    links = form_does("[...document.links].map(link => link.href).join(' ')")  # not clicked: that would open programs here
+    expect("its links", links == "mailto:builtwithrust@gmail.com https://github.com/builtwithrust/kioskbrowser", links)
     expect("in front of the kiosk", bool(about) and bool(user32.GetWindowLongW(about, -20) & 8))
     picture("about.png")
     tray_menu(kiosk.pid, 5, handle)

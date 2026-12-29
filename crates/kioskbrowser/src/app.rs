@@ -335,7 +335,7 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     about.window().set_focus();
                 } else {
                     let (args, data) = (browser_args(&now.browser), home.join("data"));
-                    match About::open(target, kiosk.window(), args, data) {
+                    match About::open(target, kiosk.window(), args, data, events.clone()) {
                         Ok(opened) => about = Some(opened),
                         Err(error) => events
                             .event(Level::Error, format!("About not opened error=\"{error}\"")),
