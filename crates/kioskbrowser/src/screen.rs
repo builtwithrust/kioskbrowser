@@ -2,9 +2,15 @@
 
 use crate::settings::{SecondScreen, Show, Transition, word};
 
-/// While there is nothing to show on the second screen.
-pub const DARK: &str =
-    r#"<!doctype html><html lang="en"><title>Kiosk Browser</title><body style="background:#000">"#;
+/// In place of the second screen's web page: an empty screen would look like a fault of the program.
+pub fn second_failed(why: &str) -> String {
+    let text = if why.contains("certificate") {
+        "The browser does not trust this website. Its web address or the certificate has to be corrected."
+    } else {
+        "It keeps trying by itself."
+    };
+    message("This page can't be shown right now", text, why)
+}
 
 /// One photo after the other, whole and never cropped. Two are held at most; only the graphics chip moves them.
 pub fn photos(folder: &str, transition: Transition, seconds: u64) -> String {
@@ -241,6 +247,16 @@ mod tests {
                 && html.contains("&lt;script&gt;")
                 && !html.contains("<script")
         );
+    }
+
+    #[test]
+    fn the_second_screen_says_why_it_is_empty() {
+        let html = super::second_failed("certificate is for another name");
+        assert!(
+            html.contains("can't be shown") && html.contains("certificate is for another name")
+        );
+        assert!(html.contains("web address or the certificate"));
+        assert!(!super::second_failed("no network").contains("web address or the certificate"));
     }
 
     #[test]

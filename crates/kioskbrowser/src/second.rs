@@ -166,7 +166,7 @@ impl Second {
                 }
                 self.retry = Some(Instant::now() + self.retry_after);
                 if let Some(shown) = &self.shown {
-                    let _ = shown.view.load_html(screen::DARK);
+                    let _ = shown.view.load_html(&screen::second_failed(&why));
                 }
             }
             Said::Failed(kind) => {

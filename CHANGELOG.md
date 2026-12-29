@@ -4,6 +4,9 @@ The section of a version becomes the text of its release.
 
 ## [Unreleased]
 
+- When its web page can't be loaded, the second monitor says so and why, such as a certificate that is not valid. It
+  stayed blank before.
+
 ## [0.0.1] - 2026-12-29
 
 The first version.

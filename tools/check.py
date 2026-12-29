@@ -426,6 +426,18 @@ def second_screen():
     (home / "kioskbrowser.toml").write_text(toml % ("website", "fade"))
     kiosk = start(home)
     expect("web page: not there yet is noted", until(lambda: "second screen page can't be loaded" in events()), events())
+
+    def corner():
+        # In real pixels: with another scale on each monitor a corner in this script's own is outside the picture.
+        user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        before = user32.SetThreadDpiAwarenessContext(-4)
+        user32.GetWindowRect(second_window(kiosk.pid), rect)
+        user32.SetThreadDpiAwarenessContext(before)
+        x, y = rect[0] + 10, rect[1] + 10
+        return ImageGrab.grab((x, y, x + 1, y + 1), all_screens=True).getpixel((0, 0))[:3]
+
+    expect("web page: says why, not blank", until(lambda: corner() == (16, 36, 43), 5), corner())
     pos = start_pos(port)
     try:
         expect("web page: comes by itself", until(lambda: "second screen page loaded" in events()), events())

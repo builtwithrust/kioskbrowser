@@ -240,6 +240,11 @@ Nothing on the second monitor, or the same as on the main one
   Press Windows + P and choose "Extend". The events file says "second screen
   not shown" when Windows has no second monitor.
 
+The second monitor says "This page can't be shown right now"
+  The reason is below it. "certificate" means the browser does not trust
+  the website: use the exact name the certificate was made for, not a number
+  like 192.0.2.10, and have an expired certificate renewed.
+
 Anything else: look at the end of today's events file in the log folder, and
 send that file along when you ask for help.
 

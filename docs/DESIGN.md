@@ -174,7 +174,7 @@ The second screen (`second.rs`, off by default):
   Pop-ups, downloads and permissions are refused.
 - **It never disturbs the website.** It opens two seconds after it. No second monitor (or a mirrored one) is a line in
   the events log. When Windows tells of a change of monitors the window goes, moves or comes back, so it can't end up over the
-  website. A page that can't be loaded leaves the screen dark and is tried again every `retry_seconds`; after a crash
+  website. A page that can't be loaded is replaced by a message with the reason and is tried again every `retry_seconds`; after a crash
   only this webview is built anew.
 - **Photos**: listed on a background thread every 15 seconds, in File Explorer's order. The browser reads them from the
   folder itself (a virtual host only this page can use). Whole, never cropped; at most two are held; the transitions
