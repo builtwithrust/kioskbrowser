@@ -106,8 +106,11 @@ framework, no HTTP client.
 
 - One borderless window. `fullscreen = true` covers the chosen monitor and stays on top; `false` gives a normal
   window for testing on a desk. `--windowed` on the command line overrides the settings.
-- In a window the title bar is the one of Windows, coloured dark green (`DwmSetWindowAttribute`). Nothing of ours is
-  drawn into the website.
+- In a window the title bar is the program's own (`bar.rs`), 40 pixels at 100 % scale, above the webview; in fullscreen
+  there is none. It is drawn with GDI, not as a second webview: it needs no browser process, stays when the browser crashes, and
+  nothing of ours is drawn into the website. Windows is told which part is what (`WM_NCHITTEST`), so dragging, snapping and
+  double-clicking are Windows' own, and its buttons send the usual `WM_SYSCOMMAND`. Setup and About have the same bar with
+  only an X.
 - Starts on the configured URL. `start_url` is the only required setting.
 - **No settings file** (and no `--url`): a setup window asks for the website, the log folder, whether to log requests and what the second screen shows, saves them and starts
   the kiosk. People should not have to edit the file. The same
@@ -161,7 +164,7 @@ Staying up:
   click on the icon or Show in its menu brings it back. Quit closes the program; so do `exit_hotkey`, for when the kiosk
   covers the tray, and a tool that asks it to (`WM_CLOSE`). With `tray = false` the X closes it.
 - **Tray icon**: its menu has Toggle Fullscreen, Website, Logs and Second Screen…, Run on System Startup (an entry for the signed-in
-  Windows user, the one Task Manager shows), About (version, author and GitHub repo in a small window) and Quit. Fullscreen and startup are saved in `kioskbrowser.toml` too,
+  Windows user, the one Task Manager shows), About (logo, version, author and GitHub repo in a small window) and Quit. Fullscreen and startup are saved in `kioskbrowser.toml` too,
   comments kept. The F11 key saves nothing: the next start is as the settings say. With `startup = true` every start adds the entry if it is
   missing or was switched off in Task Manager; `false` removes nothing by itself. In fullscreen the kiosk covers the tray. A visitor with a keyboard
   could press F11 and reach it: such a kiosk needs `fullscreen_hotkey = ""`, or `tray = false`.

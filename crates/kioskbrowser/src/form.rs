@@ -6,7 +6,9 @@ use std::thread;
 
 use serde::Deserialize;
 use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::event::WindowEvent;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
+use tao::monitor::MonitorHandle;
 use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Icon, Window, WindowBuilder};
 use windows::Win32::Foundation::HWND;
@@ -19,9 +21,10 @@ use windows::Win32::UI::Shell::{
 };
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
+use crate::bar::{self, Bar};
 use crate::kiosk::Do;
 use crate::settings::{SecondScreen, Show, Transition};
-use crate::{screen, settings, system};
+use crate::{screen, settings};
 
 pub enum Said {
     /// By the page, as JSON.
@@ -68,6 +71,7 @@ pub struct Form {
     // In this order: the webview goes before its window.
     view: WebView,
     window: Window,
+    bar: Bar,
     _context: WebContext,
     proxy: EventLoopProxy<Do>,
 }
@@ -95,7 +99,9 @@ impl Form {
         let mut window = WindowBuilder::new()
             .with_title("Kiosk Browser")
             .with_window_icon(Icon::from_resource(1, None).ok())
-            .with_inner_size(LogicalSize::new(640, 610))
+            .with_inner_size(LogicalSize::new(640, 610 + bar::HEIGHT))
+            .with_decorations(false)
+            .with_undecorated_shadow(true)
             .with_minimizable(false)
             .with_maximizable(false)
             .with_resizable(false)
@@ -105,21 +111,16 @@ impl Form {
             window = window.with_owner_window(kiosk.hwnd());
         }
         let window = window.build(target)?;
-        system::title_bar(window.hwnd());
+        let bar = Bar::new(&window, "Kiosk Browser", false);
         let screen = kiosk
             .and_then(Window::current_monitor)
             .or_else(|| target.primary_monitor());
-        if let Some(screen) = screen {
-            let (at, all, own) = (screen.position(), screen.size(), window.outer_size());
-            let middle = |all: u32, own: u32| all.saturating_sub(own) as i32 / 2;
-            window.set_outer_position(PhysicalPosition::new(
-                at.x + middle(all.width, own.width),
-                at.y + middle(all.height, own.height),
-            ));
-        }
+        in_the_middle(&window, screen);
         let mut context = WebContext::new(Some(now.data));
         let said = proxy.clone();
         let view = WebViewBuilder::new_with_web_context(&mut context)
+            .with_bounds(bar.below(&window))
+            .with_background_color((0x16, 0x21, 0x3f, 255))
             .with_html(screen::form(
                 now.url,
                 &now.log.to_string_lossy(),
@@ -139,13 +140,14 @@ impl Form {
             .with_ipc_handler(move |message| {
                 let _ = said.send_event(Do::Form(Said::Page(message.into_body())));
             })
-            .build(&window)?;
+            .build_as_child(&window)?;
         window.set_visible(true);
         window.set_focus();
         let _ = view.focus();
         Ok(Self {
             view,
             window,
+            bar,
             _context: context,
             proxy,
         })
@@ -153,6 +155,11 @@ impl Form {
 
     pub fn window(&self) -> &Window {
         &self.window
+    }
+
+    /// About its own window.
+    pub fn hear_window(&self, event: &WindowEvent<'_>) {
+        self.bar.hear(event, &self.window, &self.view);
     }
 
     /// Does what was asked for. `file`: where the settings go.
@@ -196,6 +203,16 @@ impl Form {
             }
         });
     }
+}
+
+pub fn in_the_middle(window: &Window, screen: Option<MonitorHandle>) {
+    let Some(screen) = screen else { return };
+    let (at, all, own) = (screen.position(), screen.size(), window.outer_size());
+    let middle = |all: u32, own: u32| all.saturating_sub(own) as i32 / 2;
+    window.set_outer_position(PhysicalPosition::new(
+        at.x + middle(all.width, own.width),
+        at.y + middle(all.height, own.height),
+    ));
 }
 
 fn save(

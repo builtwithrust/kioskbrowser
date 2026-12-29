@@ -4,6 +4,8 @@ The section of a version becomes the text of its release.
 
 ## [Unreleased]
 
+- A new logo, and new colors to go with it in the program's own windows and messages.
+- The title bar is the program's own, with the logo and flat buttons. About is a window in the same style.
 - When its web page can't be loaded, the second monitor says so and why, such as a certificate that is not valid. It
   stayed blank before.
 

@@ -4,8 +4,7 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_TYPE_DISK, FILE_TYPE_PIPE, GetDiskFreeSpaceExW, GetFileType,
@@ -19,23 +18,22 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::HSTRING;
 
-/// The title bar in the colours of our own pages. Still the one of Windows: the page below it is somebody else's website,
-/// so nothing of ours is drawn into that.
-pub fn title_bar(window: isize) {
+/// Of the title bar (`bar.rs`). Our own pages are a little lighter (`screen.rs`).
+pub const NAVY: u32 = 0x0f_18_30;
+
+/// The thin line around a window, and its menu, in the colours of the title bar.
+pub fn border(window: isize) {
     let window = HWND(window as *mut _);
     let set = |what, value: u32| unsafe {
-        // Only looks: without it the bar is as Windows makes it.
+        // Only looks: without it they are as Windows makes it.
         let _ = DwmSetWindowAttribute(window, what, std::ptr::from_ref(&value).cast(), 4);
     };
-    // Dark: light signs on minimize, maximize and close.
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
-    set(DWMWA_CAPTION_COLOR, color(0x0a_1a_1f).0);
-    set(DWMWA_TEXT_COLOR, color(0xff_ff_ff).0);
-    set(DWMWA_BORDER_COLOR, color(0x2b_43_4b).0);
+    set(DWMWA_BORDER_COLOR, color(0x3a_4a_75).0);
 }
 
 /// Written as on a web page, red first; Windows wants blue first.
-fn color(rgb: u32) -> COLORREF {
+pub fn color(rgb: u32) -> COLORREF {
     COLORREF(rgb.swap_bytes() >> 8)
 }
 

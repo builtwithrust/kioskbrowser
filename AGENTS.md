@@ -69,7 +69,8 @@ Everything pushed is readable by everybody, for good. Before every push:
 | `kioskbrowser.example.toml` | Every setting with its default; a test keeps it true |
 | `README.txt` | For the people who set up and look after a kiosk; goes out beside the exe. Tests keep its commands and settings true |
 | `README.md` | The front page on GitHub |
-| `assets/icon.svg`, `.ico` | The icon; the `.ico` is drawn from the same shapes |
+| `assets/icon.svg`, `.ico` | The logo. `tools/icon.py` draws both from the same shapes: change them there |
+| `crates/kioskbrowser/src/bar.rs` | The title bar of all our windows |
 | `tools/check.py` | The check on a real window: extend it with every change to what is logged or shown |
 | `crates/kioskbrowser/src/setup.rs` | `kioskbrowser close`, which the installers run |
 | `installer/` | The setup.exe (Inno Setup 6) and the .msi (WiX 3). Never change their ids: updates find the version before by them |

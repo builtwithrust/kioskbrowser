@@ -1,15 +1,22 @@
+<div align="center">
+
+<img src="assets/icon.svg" alt="" width="128" height="128">
+
 # Kiosk Browser
 
-[![Build](https://github.com/builtwithrust/kioskbrowser/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/builtwithrust/kioskbrowser/actions/workflows/build.yml)
+**One website, fullscreen on a Windows 11 kiosk, with a record of every sale.**
+
+Shows a website, such as a point of sale, on the whole screen, and keeps a daily record of what it sends and receives.
+When a customer or a cashier says the amount or the change was wrong, the record shows what really happened.
+
+[![CI](https://img.shields.io/github/actions/workflow/status/builtwithrust/kioskbrowser/build.yml?branch=main&label=CI&logo=github)](https://github.com/builtwithrust/kioskbrowser/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/builtwithrust/kioskbrowser)](https://github.com/builtwithrust/kioskbrowser/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/builtwithrust/kioskbrowser/total)](https://github.com/builtwithrust/kioskbrowser/releases)
-[![Windows 11](https://img.shields.io/badge/Windows-11%2064--bit-0078D4)](#install)
-[![Rust](https://img.shields.io/badge/Rust-2024-B7410E)](#build)
+[![Platform: Windows 11](https://img.shields.io/badge/platform-Windows%2011-0078D4)](#install)
+[![Rust 1.92 or newer](https://img.shields.io/badge/rust-1.92%2B-E43717)](#build)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Shows one website, such as a point of sale, on the whole screen of a Windows 11 kiosk, and keeps a daily record of what
-the website sends and receives. When a customer or a cashier says the amount or the change was wrong, the record shows
-what really happened.
+</div>
 
 - One small exe, portable or with an installer. Nothing else is needed: it uses the WebView2 that comes with Windows 11.
 - Fullscreen on the main or a second monitor, with menus, shortcut keys and downloads off. Pop-ups open in place of the
@@ -41,7 +48,7 @@ old ones are cleaned up.
 
 ## Build
 
-Needs Rust on Windows.
+Needs Rust 1.92 or newer on Windows.
 
 ```
 cargo test
