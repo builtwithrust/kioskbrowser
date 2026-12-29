@@ -2,6 +2,7 @@
 //! it hides too much rather than too little. Everything else stays exactly as it was sent.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use serde_json::Value;
 
@@ -15,7 +16,15 @@ const FIELDS: &[&str] = &[
     "pwd",
     "passwd",
     "passcode",
+    "passphrase",
+    "pass",
+    "userpass",
+    "loginpass",
+    "pincode",
+    "userpin",
+    "cardpin",
     "otp",
+    "otpcode",
     "jwt",
     "apikey",
     "authorization",
@@ -39,6 +48,23 @@ const FIELDS: &[&str] = &[
     "track2",
 ];
 
+/// Secret as one word of a name: `user_pin`, `pinCode`, `new-otp`; not `shipping` or `spinner`.
+const WORDS: [&str; 9] = [
+    "pin",
+    "pwd",
+    "passwd",
+    "passcode",
+    "passphrase",
+    "otp",
+    "cvv",
+    "cvc",
+    "csc",
+];
+
+/// `{"name": "password", "value": "..."}`: where a name can stand, and where its value stands then.
+const LABELS: [&str; 5] = ["name", "key", "field", "id", "label"];
+const VALUES: [&str; 5] = ["value", "val", "content", "text", "data"];
+
 const SCHEMES: [&str; 2] = ["Bearer ", "Basic "];
 /// How many wrappings are opened: JSON in a form field in an address, and so on.
 const DEPTH: u8 = 6;
@@ -59,6 +85,7 @@ impl Redactor {
     }
 
     pub fn header(&self, name: &str, value: &str) -> String {
+        let named = self.is_secret(name);
         let name = plain(name);
         let telling = [
             "token", "secret", "apikey", "password", "auth", "session", "jwt",
@@ -66,7 +93,7 @@ impl Redactor {
         let secret = HEADERS.contains(&name.as_str())
             || telling.iter().any(|part| name.contains(part)) && !name.ends_with("authority")
             || self.headers.contains(&name)
-            || self.is_secret(&name)
+            || named
             || self.is_secret(name.strip_prefix('x').unwrap_or(&name))
             || SCHEMES.iter().any(|scheme| starts_with(value, scheme));
         if secret {
@@ -79,16 +106,24 @@ impl Redactor {
     }
 
     fn is_secret(&self, field: &str) -> bool {
-        [field, last_name(field)].into_iter().any(|name| {
-            let name = plain(name);
+        [field, last_name(field)].into_iter().any(|raw| {
+            let name = plain(raw);
             FIELDS.contains(&name.as_str())
                 || name.ends_with("token")
                 || name.ends_with("cardnumber")
                 || name.contains("password")
                 || name.contains("secret")
                 || is_sign_in_session(&name)
+                || WORDS.iter().any(|word| name.contains(word)) && has_secret_word(raw)
                 || self.fields.contains(&name)
         })
+    }
+
+    /// A field's name given as a value. With a space in it, it is what a thing is called: "Secret Santa ticket".
+    fn names_secret(&self, label: &str, text: &str) -> bool {
+        LABELS.contains(&plain(label).as_str())
+            && !text.contains(char::is_whitespace)
+            && self.is_secret(text)
     }
 
     pub fn url(&self, url: &str) -> String {
@@ -162,10 +197,33 @@ impl Redactor {
     }
 
     fn form(&self, form: &str, depth: u8) -> String {
+        // `f[0][name]=password&f[0][value]=...`: the names that belong to a secret's value.
+        let split = |pair: &str| {
+            let (name, value) = pair.split_once('=')?;
+            let name = percent_decoded(name);
+            let last = last_name(&name).to_owned();
+            let group = name[..name.rfind(&last)?].to_owned();
+            Some((group, last, percent_decoded(value)))
+        };
+        let groups: Vec<_> = form
+            .split('&')
+            .filter_map(split)
+            .filter(|(_, last, value)| self.names_secret(last, value))
+            .map(|(group, ..)| group)
+            .collect();
         let mut out = String::with_capacity(form.len());
         for (index, pair) in form.split('&').enumerate() {
             if index > 0 {
                 out.push('&');
+            }
+            if !groups.is_empty()
+                && split(pair).is_some_and(|(group, last, value)| {
+                    !value.is_empty() && is_value(&last) && groups.contains(&group)
+                })
+            {
+                out.push_str(pair.split('=').next().unwrap_or_default());
+                out.extend(["=", HIDDEN]);
+                continue;
             }
             self.pair(pair, depth, &mut out);
         }
@@ -294,8 +352,13 @@ impl Redactor {
         match value {
             Value::Object(map) => {
                 let mut hid = false;
+                let named = map.iter().any(|(name, value)| {
+                    value
+                        .as_str()
+                        .is_some_and(|text| self.names_secret(name, text))
+                });
                 for (name, value) in map.iter_mut() {
-                    if self.is_secret(name) {
+                    if self.is_secret(name) || named && is_value(name) {
                         if !value.is_null() {
                             *value = HIDDEN.into();
                             hid = true;
@@ -327,7 +390,52 @@ impl Redactor {
 
     /// XML, form parts, broken JSON, plain text: hides what follows a secret's name.
     fn text(&self, text: &str, depth: u8) -> String {
-        self.words(&self.coded(text, depth), true)
+        self.words(&self.tags(&self.coded(text, depth)), true)
+    }
+
+    /// `<input name="password" value="...">`, in any order, `<add key="password">...</add>`, and both
+    /// `<add key="password">` and `<name>password</name>` with a `<value>...</value>` behind it.
+    fn tags(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let (mut kept, mut from) = (0, 0);
+        while let Some(open) = text[from..].find('<').map(|at| from + at) {
+            from = open + 1;
+            if !text[from..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+                continue;
+            }
+            let (attributes, end) = attributes(text, from);
+            from = end;
+            let inside = end..text[end..].find('<').map_or(text.len(), |at| end + at);
+            let by_text =
+                self.names_secret(tag_name(&text[open + 1..]), text[inside.clone()].trim());
+            if !by_text
+                && !attributes
+                    .iter()
+                    .any(|(name, at)| self.names_secret(name, &text[at.clone()]))
+            {
+                continue;
+            }
+            let mut hide: Vec<_> = attributes
+                .into_iter()
+                .filter(|(name, at)| is_value(name) && !at.is_empty())
+                .map(|(_, at)| at)
+                .collect();
+            if hide.is_empty() {
+                let blank = text[inside.clone()].trim().is_empty();
+                if by_text || blank {
+                    hide.extend(next_value(text, inside.end, by_text));
+                } else if text[..end].ends_with('>') && !text[..end].ends_with("/>") {
+                    hide.push(inside);
+                }
+            }
+            for at in hide {
+                out.push_str(&text[kept..at.start]);
+                out.push_str(HIDDEN);
+                kept = at.end;
+                from = from.max(at.end);
+            }
+        }
+        out + &text[kept..]
     }
 
     /// Names and `=` can be written as %-codes: hides what those hold.
@@ -495,6 +603,85 @@ fn is_key(name: &str) -> bool {
     !percent_decoded(name).contains(['{', '(', '<', '"'])
 }
 
+fn is_value(name: &str) -> bool {
+    VALUES.contains(&plain(name).as_str())
+}
+
+/// `value` of `<ns:value a="b">`, given from behind the `<`.
+fn tag_name(text: &str) -> &str {
+    let end = text
+        .find(|c: char| !is_word(c) && c != ':')
+        .unwrap_or(text.len());
+    text[..end].rsplit(':').next().unwrap_or_default()
+}
+
+/// What the `<value>` that starts here holds; `closing`: a closing tag stands before it.
+fn next_value(text: &str, mut at: usize, closing: bool) -> Option<Range<usize>> {
+    if closing {
+        if !text[at..].starts_with("</") {
+            return None;
+        }
+        at += text[at..].find('>')? + 1;
+        at = text.len() - text[at..].trim_start().len();
+    }
+    let tag = text[at..].strip_prefix('<')?;
+    if !is_value(tag_name(tag)) {
+        return None;
+    }
+    let (_, start) = attributes(text, at + 1);
+    let end = text[start..]
+        .find("</")
+        .map_or(text.len(), |len| start + len);
+    (start < end && !text[..start].ends_with("/>")).then_some(start..end)
+}
+
+/// The names in a tag and where their values are, from behind its `<`; and where the tag ends.
+fn attributes(text: &str, from: usize) -> (Vec<(&str, Range<usize>)>, usize) {
+    let skip = |from: usize, what: fn(char) -> bool| {
+        text[from..]
+            .find(|c| !what(c))
+            .map_or(text.len(), |len| from + len)
+    };
+    let in_name = |c: char| !c.is_whitespace() && !matches!(c, '=' | '>' | '<');
+    let mut found = Vec::new();
+    // Behind the tag's own name.
+    let mut at = skip(from, in_name);
+    loop {
+        at = skip(at, char::is_whitespace);
+        match text[at..].chars().next() {
+            None | Some('<') => return (found, at),
+            Some('>') => return (found, at + 1),
+            Some('=') => {
+                at += 1;
+                continue;
+            }
+            _ => {}
+        }
+        let name = at..skip(at, in_name);
+        at = skip(name.end, char::is_whitespace);
+        if !text[at..].starts_with('=') {
+            continue;
+        }
+        at = skip(at + 1, char::is_whitespace);
+        // `\\"` where the tag stands in a text of JSON.
+        let quote = skip(at, |c| c == '\\');
+        let value = if text[quote..].starts_with(['"', '\'']) {
+            let quote = &text[at..=quote];
+            let start = at + quote.len();
+            let end = text[start..]
+                .find(quote)
+                .map_or(text.len(), |len| start + len);
+            at = (end + quote.len()).min(text.len());
+            start..end
+        } else {
+            let start = at;
+            at = skip(at, |c| !c.is_whitespace() && !matches!(c, '>' | '<'));
+            start..at
+        };
+        found.push((&text[name], value));
+    }
+}
+
 /// Where the value of a secret starts and how long it is, counted from the end of its name.
 fn secret_after(before: &str, word: &str, after: &str, wide: bool) -> Option<(usize, usize)> {
     // <password>value</password>, also with a prefix or attributes
@@ -615,6 +802,30 @@ fn ends_escaped(text: &str) -> bool {
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '-'
+}
+
+/// Whether one of the words a name is made of is a secret's. Digits part words too: `pin1`.
+fn has_secret_word(name: &str) -> bool {
+    let chars: Vec<char> = name.chars().collect();
+    let mut word = String::new();
+    for (at, &c) in chars.iter().enumerate() {
+        // `userPin`, and `PINCode`, where the next word starts at its last capital.
+        let starts = c.is_uppercase()
+            && at > 0
+            && (chars[at - 1].is_lowercase()
+                || chars[at - 1].is_uppercase()
+                    && chars.get(at + 1).is_some_and(|next| next.is_lowercase()));
+        if starts || !c.is_alphabetic() {
+            if WORDS.contains(&word.as_str()) {
+                return true;
+            }
+            word.clear();
+        }
+        if c.is_alphabetic() {
+            word.extend(c.to_lowercase());
+        }
+    }
+    WORDS.contains(&word.as_str())
 }
 
 fn plain(name: &str) -> String {
@@ -1168,5 +1379,115 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The name stands beside the value, as something of its own.
+    #[test]
+    fn a_name_and_its_value_side_by_side() {
+        let redactor = Redactor::new(&[], &[]);
+        for (text, clean) in [
+            (
+                r#"{"name":"password","value":"X1"}"#,
+                r#"{"name":"password","value":"[redacted]"}"#,
+            ),
+            (
+                r#"[{"Value":"X1","Key":"api_key"},{"key":"total","value":185.50}]"#,
+                r#"[{"Value":"[redacted]","Key":"api_key"},{"key":"total","value":185.50}]"#,
+            ),
+            (
+                r#"{"field":"user[pin]","type":"text","val":1234}"#,
+                r#"{"field":"user[pin]","type":"text","val":"[redacted]"}"#,
+            ),
+            (
+                r#"{"id":"cvv","content":{"a":"X1"},"n":1}"#,
+                r#"{"id":"cvv","content":"[redacted]","n":1}"#,
+            ),
+            (
+                r#"<input type="hidden" name="access_token" value="X1 > X1">"#,
+                r#"<input type="hidden" name="access_token" value="[redacted]">"#,
+            ),
+            (
+                "<INPUT VALUE='X1' id = 'login:password'/>",
+                "<INPUT VALUE='[redacted]' id = 'login:password'/>",
+            ),
+            (
+                "<param name=pwd value=X1><b>14.50</b>",
+                "<param name=pwd value=[redacted]><b>14.50</b>",
+            ),
+            (
+                r#"<meta name="csrf-token" content="X1">"#,
+                r#"<meta name="csrf-token" content="[redacted]">"#,
+            ),
+            (
+                r#"<add key="apiKey">X1</add><add key="change">14.50</add>"#,
+                r#"<add key="apiKey">[redacted]</add><add key="change">14.50</add>"#,
+            ),
+            (
+                r#"<setting name="password" type="s"> <value>X1</value></setting> 14.50"#,
+                r#"<setting name="password" type="s"> <value>[redacted]</value></setting> 14.50"#,
+            ),
+            (
+                "<a:name>pin</a:name>\n<a:value>X1</a:value><b>14.50</b>",
+                "<a:name>pin</a:name>\n<a:value>[redacted]</a:value><b>14.50</b>",
+            ),
+            (
+                r#"broken { <input name=\"password\" value=\"X1\"> 14.50"#,
+                r#"broken { <input name=\"password\" value=\"[redacted]\"> 14.50"#,
+            ),
+        ] {
+            assert_eq!(redactor.body(text, "text/plain"), clean);
+        }
+        let form = "f[0][name]=password&f[0][value]=X1&f[1][name]=total&f[1][value]=185.50";
+        assert_eq!(
+            redactor.body(form, "application/x-www-form-urlencoded"),
+            form.replace("X1", HIDDEN)
+        );
+        let form = "value=X1&name=pin&total=185.50";
+        assert_eq!(
+            redactor.body(form, "application/x-www-form-urlencoded"),
+            form.replace("X1", HIDDEN)
+        );
+        // Things that are sold, and pages without secrets, stay as they are.
+        for text in [
+            r#"{"name":"Secret Santa ticket","value":185.50}"#,
+            r#"{"name":"Pin badge","value":20,"id":7}"#,
+            r#"{"name":"total","value":"185.50"}"#,
+            r#"<input name="total" value="185.50"><p class="password">Hello</p> 1 < 2 <"#,
+            r#"<td id="change">14.50</td><input name="amount" value=200 disabled>"#,
+        ] {
+            assert_eq!(redactor.body(text, "text/html"), text);
+        }
+    }
+
+    #[test]
+    fn a_secret_as_one_word_of_a_name() {
+        for name in [
+            "user_pin",
+            "userPin",
+            "userPIN",
+            "PINCode",
+            "pinCode",
+            "pincode",
+            "new-otp",
+            "otpCode",
+            "card_cvv_code",
+            "pin1",
+            "user[newPin]",
+            "UserPwd",
+            "db_passwd",
+            "pass",
+            "userpass",
+            "wifi_passphrase",
+        ] {
+            assert_eq!(
+                body(&format!(r#"{{"{name}":"X1","total":185.50}}"#)),
+                format!(r#"{{"{name}":"{HIDDEN}","total":185.50}}"#)
+            );
+        }
+        let redactor = Redactor::new(&[], &[]);
+        assert_eq!(redactor.header("X-User-Pin", "X1"), HIDDEN);
+        assert_eq!(redactor.header("X-Shipping", "X1"), "X1");
+        let text = r#"{"shippingCost":50,"spinner":1,"opinion":"x","pinned_by":"Ana","dayPass":2,"passenger":3,"compass":4,"toppings":5}"#;
+        assert_eq!(body(text), text);
     }
 }
