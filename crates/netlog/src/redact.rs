@@ -434,8 +434,9 @@ impl Redactor {
         hide.sort_by_key(|at| (at.start, Reverse(at.end)));
         let (mut out, mut kept) = (String::with_capacity(text.len()), 0);
         for at in hide {
-            // Inside one that is hidden already.
+            // It starts inside one that is hidden already, and can end behind it.
             if at.start < kept {
+                kept = kept.max(at.end);
                 continue;
             }
             out.push_str(&text[kept..at.start]);
@@ -455,6 +456,9 @@ impl Redactor {
         let mut is_a_value = false;
         // A quote can start a text here, unlike the one in `don't`.
         let mut may_quote = true;
+        // How many were open at the last quote that never closes. Where those end can't be known: a bracket behind the
+        // quote can be a part of its text.
+        let mut unsure = 0;
         // Quotes that have no closing one from here on: looked for once.
         let mut unclosed: Vec<(u8, usize)> = Vec::new();
         let mut quoted = |start: usize, quote: u8, slashes: usize| {
@@ -495,7 +499,13 @@ impl Redactor {
                     if open.last().is_some_and(|last| last.brace == opening) || brace == b'}' {
                         while let Some(last) = open.pop() {
                             let done = last.brace == opening;
-                            last.close(at, base, &mut open, hide);
+                            let end = if open.len() < unsure {
+                                unsure = open.len();
+                                text.len()
+                            } else {
+                                at
+                            };
+                            last.close(end, base, &mut open, hide);
                             if done {
                                 break;
                             }
@@ -513,6 +523,7 @@ impl Redactor {
                     may_quote = false;
                     // Without a closing quote it is a sign like any other.
                     let Some((len, after)) = quoted(start, bytes[quote], slashes) else {
+                        unsure = open.len();
                         at = start;
                         continue;
                     };
@@ -544,6 +555,7 @@ impl Redactor {
                     let word = &text[at..at + end];
                     at += end;
                     let label = LABELS.contains(&plain(word).as_str());
+                    let now_open = open.len();
                     // The nearest object, also when a list in it was never closed.
                     let Some(object) = objects.last().map(|at: &usize| &mut open[*at]) else {
                         continue;
@@ -567,7 +579,10 @@ impl Redactor {
                             match quoted(start, bytes[quote], slashes) {
                                 Some((len, after)) => (start..start + len, start + after),
                                 // Its value can be all that follows; what follows is read as well.
-                                None => (start..text.len(), start),
+                                None => {
+                                    unsure = now_open;
+                                    (start..text.len(), start)
+                                }
                             }
                         }
                         _ => {
@@ -1813,6 +1828,23 @@ mod tests {
             r#"x {"name":"password","tags":[1,"value":["X1"]} 185.50"#,
             r#"x {"name":"password","tags":["a","value":"X1"} 185.50"#,
             r#"x {"value":"X1","tags":[1,"name":"password"} 185.50"#,
+        ] {
+            let clean = redactor.body(text, "text/plain");
+            assert!(!clean.contains("X1") && clean.contains(HIDDEN), "{clean}");
+            assert!(clean.contains("185.50"), "{clean}");
+        }
+    }
+
+    /// A quote that never closes: a bracket behind it can be a part of the secret.
+    #[test]
+    fn a_cut_value_with_brackets_in_it() {
+        let redactor = Redactor::new(&[], &[]);
+        for text in [
+            r#"x 185.50 {"name":"password","value":{"a":"X1}X1"#,
+            r#"x 185.50 {"name":"password","value":["X1]X1"#,
+            r#"x 185.50 {"name":"password","value":{"value":"X1}X1, X1"#,
+            r#"x 185.50 {"name":"password","value":[{"b":["X1]}] X1"#,
+            r#"x 185.50 {"name":"password","value":"X1}X1"#,
         ] {
             let clean = redactor.body(text, "text/plain");
             assert!(!clean.contains("X1") && clean.contains(HIDDEN), "{clean}");
