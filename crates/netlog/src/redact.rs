@@ -132,7 +132,7 @@ impl Redactor {
 
     /// A line for the events log, where a value ends at the next space.
     pub fn line(&self, line: &str) -> String {
-        self.words(&self.coded(line, DEPTH), false)
+        self.words(&self.beside(&self.coded(line, DEPTH)), false)
     }
 
     /// A request or response body, or a websocket message. Give it whole: cut it afterwards.
@@ -390,7 +390,94 @@ impl Redactor {
 
     /// XML, form parts, broken JSON, plain text: hides what follows a secret's name.
     fn text(&self, text: &str, depth: u8) -> String {
-        self.words(&self.tags(&self.coded(text, depth)), true)
+        self.words(&self.beside(&self.coded(text, depth)), true)
+    }
+
+    /// Values whose name stands beside them, in tags and between braces.
+    fn beside(&self, text: &str) -> String {
+        let text = self.tags(text);
+        self.braces(&text).unwrap_or(text)
+    }
+
+    /// `{"name": "password", "value": "..."}` in a text that is no JSON as a whole. None: there is none.
+    fn braces(&self, text: &str) -> Option<String> {
+        let mut hide: Vec<Range<usize>> = Vec::new();
+        // For every open brace: whether a name in it is a secret's, and its values.
+        let mut open: Vec<(bool, Vec<Range<usize>>)> = Vec::new();
+        let mut close = |(secret, values): (bool, Vec<Range<usize>>)| {
+            if secret {
+                hide.extend(values);
+            }
+        };
+        let mut at = 0;
+        while let Some(found) = text[at..].find(|c| is_word(c) || matches!(c, '{' | '}')) {
+            at += found;
+            match text.as_bytes()[at] {
+                b'{' => {
+                    open.push((false, Vec::new()));
+                    at += 1;
+                }
+                b'}' => {
+                    at += 1;
+                    if let Some(object) = open.pop() {
+                        close(object);
+                    }
+                }
+                _ => {
+                    let end = text[at..]
+                        .find(|c| !is_word(c))
+                        .map_or(text.len(), |len| at + len);
+                    let word = &text[at..end];
+                    at = end;
+                    let Some((secret, values)) = open.last_mut() else {
+                        continue;
+                    };
+                    let label = LABELS.contains(&plain(word).as_str());
+                    if !label && !is_value(word) {
+                        continue;
+                    }
+                    let Some((skip, len)) = secret_after("", word, &text[end..], false) else {
+                        continue;
+                    };
+                    let start = end + skip;
+                    let mut value = start..start + len;
+                    // Without quotes it ends with its place in the list.
+                    if !text[..start].ends_with(['"', '\''])
+                        && !text[start..].starts_with(['{', '['])
+                    {
+                        let len = text[value.clone()]
+                            .find([',', '}', ']', ';'])
+                            .unwrap_or(len);
+                        value.end = start + len;
+                    }
+                    if label {
+                        *secret |= self.names_secret(word, &text[value.clone()]);
+                    } else if !value.is_empty() {
+                        values.push(value.clone());
+                    }
+                    // A list or object can hold names of its own.
+                    if !text[start..].starts_with(['{', '[']) {
+                        at = value.end;
+                    }
+                }
+            }
+        }
+        open.into_iter().for_each(&mut close);
+        if hide.is_empty() {
+            return None;
+        }
+        hide.sort_by_key(|at| at.start);
+        let (mut out, mut kept) = (String::with_capacity(text.len()), 0);
+        for at in hide {
+            // Inside one that is hidden already.
+            if at.start < kept {
+                continue;
+            }
+            out.push_str(&text[kept..at.start]);
+            out.push_str(HIDDEN);
+            kept = at.end;
+        }
+        Some(out + &text[kept..])
     }
 
     /// `<input name="password" value="...">`, in any order, `<add key="password">...</add>`, and both
@@ -1489,5 +1576,35 @@ mod tests {
         assert_eq!(redactor.header("X-Shipping", "X1"), "X1");
         let text = r#"{"shippingCost":50,"spinner":1,"opinion":"x","pinned_by":"Ana","dayPass":2,"passenger":3,"compass":4,"toppings":5}"#;
         assert_eq!(body(text), text);
+    }
+
+    /// Messages that hold JSON without being JSON: Socket.IO, JSONP, a script in a page, a cut document.
+    #[test]
+    fn a_name_beside_its_value_in_other_texts() {
+        let redactor = Redactor::new(&[], &[]);
+        for text in [
+            r#"42["login",{"name":"password","value":"X1"},{"name":"total","value":185.50}]"#,
+            r#"42["login",{"value":"X1, X1","name":"user_pin","n":14.50}]"#,
+            r#"done({"key":"api_key","n":{"a":1},"value":"X1"});"#,
+            r#"done([{"id":"cvv","value":1X1},{"id":"total","value":185.50}])"#,
+            r#"done({"field":"pin","data":["X1",{"b":"X1"}],"total":185.50})"#,
+            "<script>var f = {name: 'password', value: 'X1'}, total = {value: 185.50};</script>",
+            "var f = {name: 'pin', value: X1}, total = 185.50;",
+            r#"{"rows":[{"name":"total","value":185.50},{"name":"password","value":"X1"#,
+            r#"say "{\"name\":\"password\",\"value\":\"X1\",\"total\":185.50}""#,
+        ] {
+            let clean = redactor.body(text, "text/plain");
+            assert!(!clean.contains("X1") && clean.contains(HIDDEN), "{clean}");
+            assert_eq!(clean.contains("185.50"), text.contains("185.50"), "{clean}");
+            assert_eq!(clean.contains("14.50"), text.contains("14.50"), "{clean}");
+        }
+        let line = r#"console: sent {"name":"password","value":"X1"} in 5 ms"#;
+        assert_eq!(redactor.line(line), line.replace("X1", HIDDEN));
+        for text in [
+            r#"42["sale",{"name":"Pin badge","value":20},{"name":"total","value":185.50}]"#,
+            "var shop = {name: 'Ana', value: 3}; if (id) { value = 2 }",
+        ] {
+            assert_eq!(redactor.body(text, "text/plain"), text);
+        }
     }
 }

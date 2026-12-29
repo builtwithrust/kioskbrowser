@@ -264,7 +264,7 @@ Also hidden: any field whose name ends in `token` or holds `password` or `secret
 Also hidden: names with `pin`, `pwd`, `passwd`, `passcode`, `passphrase`, `otp`, `cvv`, `cvc` or `csc` as one of their words
 (`user_pin`, `pinCode`), not `shipping`; and a value whose name stands beside it: `{"name": "password", "value": "..."}`,
 `<input name="password" value="...">`, `<add key="password">...</add>`, `<name>pin</name><value>...</value>` and
-`f[0][name]=password&f[0][value]=...`.
+`f[0][name]=password&f[0][value]=...`; also where JSON is only a part of the text (Socket.IO, JSONP, a script in a page).
 
 Card numbers are also known by their digits, under any name and in any text: 14 to 19 digits that begin like a card's and
 pass its check digit, in one piece or in groups. Barcodes, times and most order numbers don't fit that; an order number of
