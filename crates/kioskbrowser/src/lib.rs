@@ -2,6 +2,7 @@
 
 #[cfg(windows)]
 mod about;
+mod agent;
 pub mod settings;
 
 #[cfg(windows)]

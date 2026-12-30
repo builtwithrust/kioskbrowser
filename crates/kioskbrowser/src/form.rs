@@ -23,8 +23,8 @@ use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 use crate::bar::{self, Bar};
 use crate::kiosk::Do;
-use crate::settings::{SecondScreen, Show, Transition};
-use crate::{screen, settings};
+use crate::settings::{Browser, IdentifyAs, SecondScreen, Show, Transition};
+use crate::{agent, screen, settings};
 
 pub enum Said {
     /// By the page, as JSON.
@@ -39,6 +39,8 @@ pub enum Said {
 enum Wish {
     Save {
         url: String,
+        identify_as: IdentifyAs,
+        agent: String,
         log: String,
         logged: bool,
         only_xhr: bool,
@@ -78,6 +80,7 @@ pub struct Form {
 
 pub struct Now<'a> {
     pub url: &'a str,
+    pub browser: &'a Browser,
     pub log: &'a Path,
     pub logged: bool,
     pub only_xhr: bool,
@@ -99,7 +102,7 @@ impl Form {
         let mut window = WindowBuilder::new()
             .with_title("Kiosk Browser")
             .with_window_icon(Icon::from_resource(1, None).ok())
-            .with_inner_size(LogicalSize::new(640, 610 + bar::HEIGHT))
+            .with_inner_size(LogicalSize::new(640, 680 + bar::HEIGHT))
             .with_decorations(false)
             .with_undecorated_shadow(true)
             .with_minimizable(false)
@@ -123,6 +126,7 @@ impl Form {
             .with_background_color((0x16, 0x21, 0x3f, 255))
             .with_html(screen::form(
                 now.url,
+                (now.browser.identify_as, &now.browser.custom_agent),
                 &now.log.to_string_lossy(),
                 (now.logged, now.only_xhr),
                 (
@@ -174,11 +178,21 @@ impl Form {
         match wish {
             Ok(Wish::Save {
                 url,
+                identify_as,
+                agent,
                 log,
                 logged,
                 only_xhr,
                 second,
-            }) => match save(&url, &log, (logged, only_xhr), &second, file, home) {
+            }) => match save(
+                &url,
+                (identify_as, &agent),
+                &log,
+                (logged, only_xhr),
+                &second,
+                file,
+                home,
+            ) {
                 Ok(()) => return Outcome::Saved,
                 Err(why) => self.tell("failed", &why),
             },
@@ -217,6 +231,7 @@ pub fn in_the_middle(window: &Window, screen: Option<MonitorHandle>) {
 
 fn save(
     url: &str,
+    (identify_as, agent): (IdentifyAs, &str),
     log: &str,
     (logged, only_xhr): (bool, bool),
     second: &Second,
@@ -224,6 +239,10 @@ fn save(
     home: &Path,
 ) -> Result<(), String> {
     let url = settings::web_address(url)?;
+    let agent = match agent::custom(agent) {
+        Err(why) if identify_as == IdentifyAs::Custom => return Err(why),
+        agent => agent.unwrap_or_default(),
+    };
     let of_second = |why: String| format!("Second screen: {why}");
     // What is not going to be shown need not be right.
     let website = match settings::web_address(&second.website) {
@@ -244,6 +263,8 @@ fn save(
     let log = settings::log_folder(log, home)?;
     let changes = [
         ("", "start_url", url.into()),
+        ("browser", "identify_as", settings::word(identify_as).into()),
+        ("browser", "custom_agent", agent.into()),
         ("log", "enabled", logged.into()),
         ("log", "only_xhr", only_xhr.into()),
         ("log", "dir", log.into()),
@@ -286,13 +307,15 @@ fn pick_folder(owner: isize) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    const OWN: (IdentifyAs, &str) = (IdentifyAs::KioskBrowser, "");
+
     #[test]
     fn what_the_page_says_is_understood() {
-        let text = r#"{"do":"save","url":"pos.test","log":"C:\\logs","logged":false,"only_xhr":true,"second":{"show":"photos","photos":"","seconds":"5","transition":"zoom_in","website":""}}"#;
+        let text = r#"{"do":"save","url":"pos.test","identify_as":"safari_iphone","agent":"","log":"C:\\logs","logged":false,"only_xhr":true,"second":{"show":"photos","photos":"","seconds":"5","transition":"zoom_in","website":""}}"#;
         assert!(matches!(
             serde_json::from_str(text),
-            Ok(Wish::Save { url, log, logged: false, only_xhr: true, second })
-                if url == "pos.test" && log == r"C:\logs" && second.transition == Transition::ZoomIn
+            Ok(Wish::Save { url, identify_as: IdentifyAs::SafariIphone, agent, log, logged: false, only_xhr: true, second })
+                if url == "pos.test" && agent.is_empty() && log == r"C:\logs" && second.transition == Transition::ZoomIn
         ));
         assert!(matches!(
             serde_json::from_str(r#"{"do":"browse"}"#),
@@ -320,7 +343,7 @@ mod tests {
             (second(Show::Photos, "half typed ", "7"), 7),
             (second(Show::Website, "menu.test", "x"), 10),
         ] {
-            save("pos.test", "", (true, false), &chosen, &file, &home).unwrap();
+            save("pos.test", OWN, "", (true, false), &chosen, &file, &home).unwrap();
             let saved = settings::read(&file).unwrap().second_screen;
             assert_eq!((saved.show, saved.interval_seconds), (chosen.show, seconds));
             assert_eq!(saved.transition, Transition::SlideRight);
@@ -336,6 +359,30 @@ mod tests {
     }
 
     #[test]
+    fn the_browser_it_says_it_is_is_saved() {
+        let home = std::env::temp_dir().join(format!("kiosk-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let file = home.join(settings::FILE);
+        let off = second(Show::Off, "", "");
+        let save = |chosen| save("pos.test", chosen, "", (true, false), &off, &file, &home);
+        assert!(save((IdentifyAs::Custom, " ")).is_err() && !file.exists());
+        for (chosen, kept) in [
+            ((IdentifyAs::Custom, " Till/2 "), "Till/2"),
+            // Kept for when it is chosen again; dropped when it could never be used.
+            ((IdentifyAs::Firefox, "Till/2"), "Till/2"),
+            ((IdentifyAs::Chrome, "caf\u{e9}"), ""),
+        ] {
+            save(chosen).unwrap();
+            let saved = settings::read(&file).unwrap().browser;
+            assert_eq!(
+                (saved.identify_as, saved.custom_agent.as_str()),
+                (chosen.0, kept)
+            );
+        }
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
     fn nothing_is_saved_when_something_is_wrong() {
         let home = std::env::temp_dir().join(format!("kiosk-form-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
@@ -344,6 +391,7 @@ mod tests {
         assert!(
             save(
                 "no address",
+                OWN,
                 "",
                 (true, false),
                 &second(Show::Off, "", ""),
@@ -355,6 +403,7 @@ mod tests {
         assert!(
             save(
                 "pos.test",
+                OWN,
                 "taken",
                 (true, false),
                 &second(Show::Off, "", ""),
@@ -368,13 +417,14 @@ mod tests {
             second(Show::Photos, "", "0"),
             second(Show::Photos, "", "soon"),
         ] {
-            let why = save("pos.test", "", (true, false), &wrong, &file, &home).unwrap_err();
+            let why = save("pos.test", OWN, "", (true, false), &wrong, &file, &home).unwrap_err();
             assert!(why.starts_with("Second screen"), "{why}");
         }
         assert!(!file.exists());
         for logged in [true, false, true] {
             save(
                 "pos.test",
+                OWN,
                 "",
                 (logged, !logged),
                 &second(Show::Off, "", ""),

@@ -24,6 +24,7 @@ use wry::{
     WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
+use crate::agent::Identity;
 use crate::kiosk::{Do, Kiosk};
 use crate::settings::{self, Browser, SecondScreen, Show};
 use crate::{kiosk, lockdown, screen, system};
@@ -68,6 +69,7 @@ pub struct Second {
     folder: PathBuf,
     data: PathBuf,
     browser_args: String,
+    identity: Option<Identity>,
     retry_after: Duration,
     /// A test copy shows it in a small window when there is no second monitor.
     trial: bool,
@@ -114,6 +116,7 @@ impl Second {
             folder,
             data: home.join("data"),
             browser_args: kiosk::browser_args(browser),
+            identity: system::identity(browser),
             retry_after: Duration::from_secs(browser.retry_seconds.max(1)),
             trial,
             events,
@@ -341,7 +344,11 @@ impl Second {
         let empty = if photos { 0 } else { 255 };
         let mut context = WebContext::new(Some(self.data.clone()));
         let (page, finished) = (self.proxy.clone(), self.proxy.clone());
-        let view = WebViewBuilder::new_with_web_context(&mut context)
+        let mut view = WebViewBuilder::new_with_web_context(&mut context);
+        if let Some(identity) = &self.identity {
+            view = view.with_user_agent(&identity.agent);
+        }
+        let view = view
             .with_url("about:blank")
             .with_background_color((empty, empty, empty, 255))
             .with_focused(false)
@@ -369,6 +376,9 @@ impl Second {
             .build(&window)?;
         let core = view.webview();
         lockdown::apply(&core, &Browser::default(), &self.events)?;
+        if let Some(identity) = &self.identity {
+            kiosk::identify(&core, identity, &self.events)?;
+        }
         let (loaded, failed) = (self.proxy.clone(), self.proxy.clone());
         kiosk::watch(
             &core,

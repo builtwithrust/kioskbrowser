@@ -20,6 +20,8 @@ transition = "fade"               # "none", "fade", "zoom_in", "zoom_out", "slid
 website = ""                      # the web page for show = "website"
 
 [browser]
+identify_as = "kiosk_browser"     # what websites are told; or "edge", "chrome", "firefox", "safari_mac", "chrome_android", "safari_iphone", "custom"
+custom_agent = ""                 # the user agent for identify_as = "custom"
 allowed_hosts = []                # where the page may go, e.g. ["pay.example.com", "*.example.com"]; empty = anywhere
 # Off unless listed: "context_menu", "devtools", "shortcut_keys", "zoom", "swipe", "downloads", "autofill"
 allow = []

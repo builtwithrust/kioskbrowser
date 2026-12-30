@@ -104,6 +104,17 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             env!("CARGO_PKG_VERSION")
         ),
     );
+    let says = system::identity(&settings.browser)
+        .map_or("what extra_browser_args says".to_owned(), |identity| {
+            identity.agent
+        });
+    events.event(
+        Level::Info,
+        format!(
+            "identifies as={} agent=\"{says}\"",
+            settings::word(settings.browser.identify_as)
+        ),
+    );
     if let Some(problem) = &problem {
         events.event(Level::Error, format!("settings not usable {problem}"));
     }
@@ -283,6 +294,7 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 } else {
                     let now = Now {
                         url: &now.start_url,
+                        browser: &now.browser,
                         log: &home.join(&now.log.dir),
                         logged: now.log.enabled,
                         only_xhr: now.log.only_xhr,
@@ -432,6 +444,7 @@ fn first_time(
     let usual = Settings::default();
     let now = Now {
         url: "",
+        browser: &usual.browser,
         log: &home.join(&usual.log.dir),
         logged: usual.log.enabled,
         only_xhr: usual.log.only_xhr,

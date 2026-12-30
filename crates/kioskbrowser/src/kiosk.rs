@@ -18,10 +18,11 @@ use wry::{
     WebViewExtWindows,
 };
 
+use crate::agent::Identity;
 use crate::bar::Bar;
 use crate::keeper::{self, Crashes, Repair};
 use crate::settings::{Browser, Feature, Settings};
-use crate::{capture, form, lockdown, screen, second, tray};
+use crate::{capture, form, lockdown, screen, second, system, tray};
 
 /// How much the browser keeps for us to ask for. "Durable": outside the page, so an answer is still there when the
 /// page moves on to the receipt at once.
@@ -148,6 +149,11 @@ impl Kiosk {
             // No address yet: the log must be listening before the first request.
             None => blank.with_url("about:blank"),
         };
+        let identity = system::identity(browser);
+        let first = match &identity {
+            Some(identity) => first.with_user_agent(&identity.agent),
+            None => first,
+        };
         let view = first
             .with_bounds(self.bar.below(&self.window))
             .with_devtools(allows(Feature::Devtools))
@@ -196,6 +202,9 @@ impl Kiosk {
                 let _ = failed.send_event(Do::Failed(kind));
             },
         )?;
+        if let Some(identity) = &identity {
+            identify(&core, identity, &self.events)?;
+        }
         let _ = view.focus();
         if self.problem.is_none() {
             self.listen(&core)?;
@@ -476,6 +485,30 @@ pub fn watch(
         core.add_NavigationCompleted(&loaded, &mut token)?;
         core.add_ProcessFailed(&failed, &mut token)
     }
+}
+
+/// The agent text is in the webview's settings already, which hold for every request, also of frames and workers. This
+/// adds what goes with it, for the page itself. Before the first website: the browser does one after the other.
+pub fn identify(
+    core: &ICoreWebView2,
+    identity: &Identity,
+    events: &Handle,
+) -> windows::core::Result<()> {
+    let events = events.clone();
+    capture::call(
+        core,
+        "",
+        "Emulation.setUserAgentOverride",
+        &identity.details,
+        move |answer| {
+            if let Err(error) = answer {
+                events.event(
+                    Level::Error,
+                    format!("only the agent text says which browser this is error=\"{error}\""),
+                );
+            }
+        },
+    )
 }
 
 pub fn browser_args(browser: &Browser) -> String {

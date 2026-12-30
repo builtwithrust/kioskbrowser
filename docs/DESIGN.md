@@ -117,7 +117,7 @@ framework, no HTTP client.
   double-clicking are Windows' own, and its buttons send the usual `WM_SYSCOMMAND`. Setup and About have the same bar with
   only an X.
 - Starts on the configured URL. `start_url` is the only required setting.
-- **No settings file** (and no `--url`): a setup window asks for the website, the log folder, whether to log requests and what the second screen shows, saves them and starts
+- **No settings file** (and no `--url`): a setup window asks for the website, which browser to identify as, the log folder, whether to log requests and what the second screen shows, saves them and starts
   the kiosk. People should not have to edit the file. The same
   window opens from the tray menu, and saving there starts the program again. It checks the address and tries out the
   folder before it saves. Until the first setup nothing is logged: there is no folder yet. A settings file with a
@@ -130,6 +130,19 @@ framework, no HTTP client.
   for this product, simple enough to read at 16 px, kept in the repo as SVG plus the generated `.ico`.
 - WebView2 user data (cache, cookies) in `data/` beside the exe, so the POS site keeps its device
   sign-in across restarts. `clear_data_on_start = true` wipes it for kiosks that must start clean.
+
+**Which browser websites are told it is** (`agent.rs`, `identify_as`). Its own name by default: Edge's agent text with
+`KioskBrowser/<version>` behind it, so websites that look for Edge or Chrome still work. A website can ask for another one,
+so others can be chosen, or a text typed.
+
+- A website is told in three places, and they must agree: the agent text, the `Sec-CH-UA` headers, and what scripts read
+  (`navigator`). The text is a WebView2 setting, which holds for every request, also of workers and frames. The rest is
+  `Emulation.setUserAgentOverride`, called before the first website. Firefox, Safari and a text of one's own send no `Sec-CH-UA`.
+- Not covered, because these run in sessions of their own (section 7): a script in a frame from another site that asks
+  `navigator.userAgentData`, or a service worker that asks `navigator`, still sees Edge. The agent text of all their requests is right.
+- Rejected: `--user-agent` as a browser argument. The headers would still say Edge, and one data folder allows only one set of
+  arguments, so a changed one could fail at the restart. If `extra_browser_args` has one, it is left alone.
+- Chrome and Edge follow the installed WebView2's version. Firefox and Safari stand in `agent.rs` and are raised by hand.
 
 Locked down by default, each a WebView2 setting, each can be switched in the settings:
 
@@ -403,6 +416,8 @@ transition = "fade"               # "none", "fade", "zoom_in", "zoom_out", "slid
 website = ""                      # for show = "website"
 
 [browser]
+identify_as = "kiosk_browser"     # what websites are told; or "edge", "chrome", "firefox", "safari_mac", "chrome_android", "safari_iphone", "custom"
+custom_agent = ""                 # the user agent for identify_as = "custom"
 allowed_hosts = []                # empty = no limit
 allow = []                        # what visitors may use after all, e.g. ["zoom", "devtools"]
 allow_permissions = []            # e.g. ["camera"]

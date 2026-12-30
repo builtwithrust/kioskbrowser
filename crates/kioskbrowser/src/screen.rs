@@ -1,6 +1,6 @@
 //! The program's own screens: plain, readable from a distance, nothing loaded from anywhere.
 
-use crate::settings::{SecondScreen, Show, Transition, word};
+use crate::settings::{IdentifyAs, SecondScreen, Show, Transition, word};
 
 /// In place of the second screen's web page: an empty screen would look like a fault of the program.
 pub fn second_failed(why: &str) -> String {
@@ -125,6 +125,7 @@ svg{{width:96px;height:96px}}h1{{font-size:24px;font-weight:600;margin:12px 0 0}
 /// set up yet.
 pub fn form(
     url: &str,
+    (identify_as, agent): (IdentifyAs, &str),
     log: &str,
     (logged, only_xhr): (bool, bool),
     (second, photos): (&SecondScreen, &str),
@@ -151,6 +152,19 @@ pub fn form(
             })
             .collect::<String>()
     };
+    let identify = options(
+        &[
+            (word(IdentifyAs::KioskBrowser), "Kiosk Browser (default)"),
+            (word(IdentifyAs::Edge), "Microsoft Edge"),
+            (word(IdentifyAs::Chrome), "Google Chrome"),
+            (word(IdentifyAs::Firefox), "Firefox"),
+            (word(IdentifyAs::SafariMac), "Safari on Mac"),
+            (word(IdentifyAs::ChromeAndroid), "Chrome on Android"),
+            (word(IdentifyAs::SafariIphone), "Safari on iPhone"),
+            (word(IdentifyAs::Custom), "Custom…"),
+        ],
+        word(identify_as),
+    );
     let show = options(
         &[
             (word(Show::Off), "Nothing"),
@@ -201,6 +215,8 @@ small{{display:block;font-size:14px;font-weight:400;opacity:.85}}form:has(#logge
 <section id="main" role="tabpanel" aria-labelledby="tab1">
 <label for="url">Website address</label>
 <div class="row"><input id="url" value="{}" placeholder="https://www.example.com" inputmode="url" spellcheck="false" autocomplete="off" autofocus></div>
+<label for="identify">Identify as</label>
+<div class="row"><select id="identify">{identify}</select><input id="agent" value="{}" placeholder="Browser text to send" aria-label="Browser text to send" maxlength="512" spellcheck="false" autocomplete="off"></div>
 <label for="log">Log folder</label>
 <div class="row"><input id="log" value="{}" spellcheck="false" autocomplete="off"><button type="button" id="browse">Browse…</button></div>
 <label class="switch"><input type="checkbox" role="switch" id="logged"{}><span>Log requests</span></label>
@@ -231,12 +247,12 @@ const browse = to => () => {{ asked = to; say({{do: 'browse'}}) }}, open = tab =
     at(one).setAttribute('aria-selected', one === tab)
     at(at(one).getAttribute('aria-controls')).hidden = one !== tab
   }}
-}}, choose = () => {{ for (const one of ['photos', 'website']) at(one).hidden = at('show').value !== one; at('extend').hidden = at('show').value === 'off' }}
+}}, choose = () => {{ for (const one of ['photos', 'website']) at(one).hidden = at('show').value !== one; at('extend').hidden = at('show').value === 'off'; at('agent').hidden = at('identify').value !== 'custom' }}
 at('tab1').onclick = () => open('tab1')
 at('tab2').onclick = () => open('tab2')
-at('show').onchange = choose
+at('show').onchange = at('identify').onchange = choose
 choose()
-at('form').onsubmit = event => {{ event.preventDefault(); failed(''); say({{do: 'save', url: at('url').value, log: at('log').value, logged: at('logged').checked, only_xhr: at('only').checked,
+at('form').onsubmit = event => {{ event.preventDefault(); failed(''); say({{do: 'save', url: at('url').value, identify_as: at('identify').value, agent: at('agent').value, log: at('log').value, logged: at('logged').checked, only_xhr: at('only').checked,
   second: {{show: at('show').value, photos: at('folder').value, seconds: at('seconds').value, transition: at('transition').value, website: at('page').value}}}}) }}
 at('browse').onclick = browse('log')
 at('find').onclick = browse('folder')
@@ -244,6 +260,7 @@ at('close').onclick = () => say({{do: 'close'}})
 addEventListener('keydown', event => {{ if (event.key === 'Escape') say({{do: 'close'}}) }})
 </script></html>"#,
         escaped(url),
+        escaped(agent),
         escaped(log),
         if logged { " checked" } else { "" },
         if only_xhr { " checked" } else { "" },
@@ -328,6 +345,7 @@ mod tests {
     fn what_is_set_stands_in_the_form() {
         let html = super::form(
             "https://a.b/?a=1&b=\"><script>x",
+            (IdentifyAs::KioskBrowser, ""),
             r"D:\logs",
             (true, false),
             (&SecondScreen::default(), ""),
@@ -336,8 +354,15 @@ mod tests {
         assert!(html.contains("a=1&amp;b=&quot;&gt;&lt;script&gt;x\""));
         assert!(html.contains(r#"value="D:\logs""#) && html.contains("Save and restart"));
         assert!(
-            super::form("", "", (true, false), (&SecondScreen::default(), ""), true)
-                .contains("Save and start")
+            super::form(
+                "",
+                (IdentifyAs::Edge, ""),
+                "",
+                (true, false),
+                (&SecondScreen::default(), ""),
+                true
+            )
+            .contains("Save and start")
         );
         assert!(html.contains(r#"id="logged" checked>"#));
         let second = SecondScreen {
@@ -347,9 +372,18 @@ mod tests {
             website: "https://a/?\"b".into(),
             ..SecondScreen::default()
         };
-        let other = super::form("", "", (false, true), (&second, r"D:\menu"), false);
+        let other = super::form(
+            "",
+            (IdentifyAs::Custom, "a\"b/1"),
+            "",
+            (false, true),
+            (&second, r"D:\menu"),
+            false,
+        );
         for part in [
             r#"value="photos" selected"#,
+            r#"value="custom" selected"#,
+            r#"id="agent" value="a&quot;b/1""#,
             r#"value="zoom_out" selected"#,
             r#"id="seconds" value="7""#,
             r#"id="folder" value="D:\menu""#,
@@ -357,6 +391,7 @@ mod tests {
         ] {
             assert!(other.contains(part), "{part}");
         }
+        assert!(html.contains(r#"value="kiosk_browser" selected"#));
         assert!(html.contains(r#"id="only">"#));
         assert!(other.contains(r#"id="logged">"#) && other.contains(r#"id="only" checked>"#));
     }
