@@ -1,4 +1,4 @@
-//! The small window behind About in the tray menu: who made the program, and which version this is.
+//! The small window behind About in the title bar and in the tray menu: who made the program, and which version this is.
 
 use netlog::{Handle, Level};
 use tao::dpi::LogicalSize;

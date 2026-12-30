@@ -130,7 +130,8 @@ Right-click it for the menu:
   Website, Logs and Second Screen...
                                change the website, the log folder, what is
                                logged, or the second screen
-  About                        the version and the author
+  About                        the version and the author; also the (i) in
+                               the title bar of the window
   Quit                         closes the program
 
 

@@ -102,7 +102,7 @@ pub const LINKS: [&str; 2] = [
     env!("CARGO_PKG_REPOSITORY"),
 ];
 
-/// Behind About in the tray menu.
+/// Behind About in the title bar and in the tray menu.
 pub fn about() -> String {
     format!(
         r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>About Kiosk Browser</title>
