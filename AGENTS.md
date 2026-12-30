@@ -63,6 +63,7 @@ Everything pushed is readable by everybody, for good. Before every push:
 | `crates/netlog/` | Library: browser events in, HAR lines out; redaction, daily files, export |
 | `crates/kioskbrowser/` | The exe: window, WebView2, capture |
 | `crates/kioskbrowser/src/kiosk.rs`, `keeper.rs` | The window, webview and recovery; the rules for it, without Windows code |
+| `crates/kioskbrowser/src/agent.rs` | Which browser websites are told it is. Raise its Firefox and Safari versions now and then |
 | `crates/kioskbrowser/src/second.rs` | The second monitor: photos or a web page. A test copy shows it in a small window when there is no second monitor |
 | `crates/kioskbrowser/src/instance.rs` | One at a time, the newest wins. Set `KIOSKBROWSER_INSTANCE` to any name to run a test copy beside a real one; it also keeps the copy out of the real startup list, which it would join by default |
 | `crates/kioskbrowser/src/form.rs`, `screen.rs` | The setup window (website, logs, second screen); the pages of our own |

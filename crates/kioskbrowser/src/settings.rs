@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 
+use crate::agent;
+
 pub const FILE: &str = "kioskbrowser.toml";
 
 #[derive(Debug, Clone, Deserialize)]
@@ -78,6 +80,10 @@ pub struct Window {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Browser {
+    /// Which browser websites are told it is.
+    pub identify_as: IdentifyAs,
+    /// The agent text for `identify_as = "custom"`.
+    pub custom_agent: String,
     /// Where the page may go: `pay.example.com`, `*.example.com`. Empty: anywhere.
     pub allowed_hosts: Vec<String>,
     /// What visitors may use after all.
@@ -90,6 +96,19 @@ pub struct Browser {
     pub daily_reload_at: String,
     /// Passed to WebView2 as they are.
     pub extra_browser_args: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentifyAs {
+    KioskBrowser,
+    Edge,
+    Chrome,
+    Firefox,
+    SafariMac,
+    ChromeAndroid,
+    SafariIphone,
+    Custom,
 }
 
 /// Off unless listed in `allow`.
@@ -185,6 +204,8 @@ impl Default for Window {
 impl Default for Browser {
     fn default() -> Self {
         Self {
+            identify_as: IdentifyAs::KioskBrowser,
+            custom_agent: String::new(),
             allowed_hosts: Vec::new(),
             allow: Vec::new(),
             allow_permissions: Vec::new(),
@@ -457,6 +478,10 @@ pub fn load(options: &Options, home: &Path) -> Result<Settings, String> {
         ));
     }
     settings.browser.reload_at()?;
+    if settings.browser.identify_as == IdentifyAs::Custom {
+        agent::custom(&settings.browser.custom_agent)
+            .map_err(|why| format!("custom_agent: {why}"))?;
+    }
     Ok(settings)
 }
 
@@ -736,6 +761,14 @@ mod tests {
             (
                 "start_url = \"https://a\"\n[browser]\ndaily_reload_at = \"24:00\"",
                 "24:00",
+            ),
+            (
+                "start_url = \"https://a\"\n[browser]\nidentify_as = \"custom\"",
+                "custom_agent",
+            ),
+            (
+                "start_url = \"https://a\"\n[browser]\nidentify_as = \"opera\"",
+                "opera",
             ),
         ] {
             let error = read(text, &[]).unwrap_err();

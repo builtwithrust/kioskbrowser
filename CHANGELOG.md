@@ -4,6 +4,14 @@ The section of a version becomes the text of its release.
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-30
+
+- Websites are told that this is Kiosk Browser, and which version. The name stands behind the usual text, so websites that
+  look for Edge or Chrome still work.
+- "Identify as" in the setup window chooses another browser: Edge, Chrome, Firefox, Safari on Mac, Chrome on Android,
+  Safari on iPhone, or a text of your own. Only the name changes, not how pages are drawn. The events log says what
+  was chosen.
+
 ## [0.0.2] - 2026-12-30
 
 - A new logo, and new colors to go with it in the program's own windows and messages.

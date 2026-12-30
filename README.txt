@@ -32,6 +32,9 @@ SETTING UP A KIOSK
 3. Kiosk Browser starts and asks for its settings.
 4. Fill in the setup window:
      Website address     the page to show, like https://www.example.com
+     Identify as         which browser websites are told this is. Leave it on
+                         Kiosk Browser unless a website asks for another
+                         one: see IDENTIFYING AS ANOTHER BROWSER
      Log folder          where the records go. As it is: "logs", beside the
                          program
      Log requests        leave this on, or there is nothing to look at when
@@ -61,6 +64,22 @@ In fullscreen, Alt+F4 does nothing, so that visitors can't close it.
 
 In a window, the X and the minimize button only hide the program. The
 website keeps running, and the icon near the clock brings it back.
+
+
+IDENTIFYING AS ANOTHER BROWSER
+------------------------------
+
+Every browser tells websites its name and version (the "user agent"). This
+one says it is Kiosk Browser, together with the usual text of Edge. If a
+website wants something else, choose it under "Identify as" in the setup
+window: Edge, Chrome, Firefox, Safari on Mac, Chrome on Android or Safari on
+iPhone. "Custom..." sends a text of your own.
+
+- Only the name changes. Pages are still drawn the way Edge draws them, in
+  the size of this screen, so this does not show how a page looks on a phone.
+- A website that looks closely can still find out.
+- The second screen says the same.
+- The events log has the choice at every start ("identifies as").
 
 
 THE SECOND SCREEN

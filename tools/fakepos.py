@@ -11,6 +11,8 @@ Add to the address, joined with &:
   nav    leaves for a receipt page the moment the payment is answered, comes back, and again
   big    also sends and gets a text of 300 KB
   escape tries to get out: a pop-up, a download, a mail program, the location, another site
+  who    /who instead of /: tells the server what scripts read about the browser, in the page, a frame from
+         another site and a service worker; /heard gives that and the headers of each /who address
   bad    also makes calls that fail: 500, no such server, one that hangs
 
 Every secret it uses contains S3CRET, so searching a log for that word shows a leak.
@@ -20,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 5599
 sockets, streams = [], []
+heard = {}
 orders = 10480
 
 PAGE = """<!doctype html><meta charset=utf-8><title>Fake POS</title>
@@ -55,6 +58,13 @@ async function start() {
 }
 start()
 </script>"""
+WHO = """<!doctype html>Who<script>
+const n = navigator, d = n.userAgentData
+fetch('/who/read' + location.search, {method:'POST', body:JSON.stringify({agent:n.userAgent, platform:n.platform, brands:d ? d.brands.map(b => b.brand) : [], mobile:!!d && d.mobile})})
+if (location.pathname === '/who') {
+  document.body.append(Object.assign(document.createElement('iframe'), {src:`http://127.0.0.1:${location.port}/who/frame${location.search}`}))
+  n.serviceWorker.register('/who/worker.js' + location.search)
+}</script>"""
 CARD = """<!doctype html>Card form (another site)<script>
 fetch('/api/pay', {method:'POST', body:new URLSearchParams({amount:'185.50', cardNumber:'S3CRET-frame'})})</script>"""
 SW = """self.addEventListener('install', () => skipWaiting())
@@ -81,7 +91,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path == "/":
+        if path.startswith("/who"):
+            heard[self.path] = {name.lower(): value for name, value in self.headers.items()}
+        if path == "/who":
+            self.answer(WHO, "text/html")
+        elif path == "/who/frame":
+            self.answer("<!doctype html>Frame", "text/html")
+        elif path == "/who/worker.js":
+            self.answer("fetch('/who/from-worker' + location.search)", "text/javascript")
+        elif path == "/heard":
+            self.answer(heard)
+        elif path == "/":
             self.answer(PAGE, "text/html; charset=utf-8")
         elif path == "/card":
             self.answer(CARD, "text/html")
@@ -118,7 +138,10 @@ class Handler(BaseHTTPRequestHandler):
         global orders
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         path = self.path.split("?")[0]
-        if path == "/api/login":
+        if path == "/who/read":
+            heard[self.path] = json.loads(body)
+            self.answer({})
+        elif path == "/api/login":
             self.answer({"access_token": "S3CRET-access", "name": "Kiosk 1"}, headers=[("Set-Cookie", "sid=S3CRET-cookie; Path=/; HttpOnly")])
         elif path == "/api/checkout":
             sale = json.loads(body)

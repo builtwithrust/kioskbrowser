@@ -14,6 +14,7 @@ use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
     SetStdHandle,
 };
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
 };
@@ -22,6 +23,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SW_SHOWNORMAL,
 };
 use windows::core::{HSTRING, w};
+
+use crate::agent::{self, Identity};
+use crate::settings::Browser;
 
 /// Of the title bar (`bar.rs`). Our own pages are a little lighter (`screen.rs`).
 pub const NAVY: u32 = 0x0f_18_30;
@@ -71,6 +75,34 @@ pub fn ask_for_webview() {
     }
 }
 
+/// Which browser websites are told this is. None: the browser's own arguments say it.
+pub fn identity(browser: &Browser) -> Option<Identity> {
+    let webview = wry::webview_version().unwrap_or_default();
+    agent::identity(browser, &webview, windows_build())
+}
+
+/// 0: not known.
+fn windows_build() -> u32 {
+    let mut text = [0u16; 16];
+    let mut size = size_of_val(&text) as u32;
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    let text = String::from_utf16_lossy(&text);
+    read.ok()
+        .ok()
+        .and_then(|()| text.trim_end_matches('\0').parse().ok())
+        .unwrap_or_default()
+}
+
 /// Bytes this user may still write where `dir` is.
 pub fn free_space(dir: &Path) -> Option<u64> {
     let mut free = 0;
@@ -109,6 +141,11 @@ mod tests {
     #[test]
     fn colors_are_turned_around() {
         assert_eq!(color(0x12_34_56).0, 0x56_34_12);
+    }
+
+    #[test]
+    fn windows_tells_its_build() {
+        assert!(windows_build() >= 10_240, "{}", windows_build());
     }
 
     #[test]

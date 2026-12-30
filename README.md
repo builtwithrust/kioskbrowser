@@ -28,6 +28,8 @@ hour as a HAR file and open it in Edge or Chrome.
 - **Hides secrets first.** Passwords, sign-in data and card numbers are taken out before anything is written to disk.
 - **Keeps the website on the screen.** It starts with Windows and comes back after a crash or a lost connection. Downloads,
   shortcut keys and right-click menus are off unless you allow them.
+- **Says which browser it is.** Websites are told it's Kiosk Browser. If one needs to hear something else, pick Chrome,
+  Firefox, Safari, a phone, or type your own user agent.
 - **Uses a second monitor if you have one.** Show photos or another web page there while the website runs on the main one.
 
 It's one small exe for 64-bit Windows 10 and 11. The only thing it needs is Microsoft's WebView2, which Windows 11 has and

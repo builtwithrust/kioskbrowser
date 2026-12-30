@@ -3,7 +3,7 @@
   cargo build && python tools/check.py            (add `release` for the release build)
 
 Needs `pip install websockets pillow`. Takes about two minutes (`second` runs only the
-second screen's part, `main` all the others). Opens windows, one of them fullscreen; keys and mouse are never touched.
+second screen's part, `agent` only which browser it says it is, `main` all but the second screen). Opens windows, one of them fullscreen; keys and mouse are never touched.
 `--shots <folder>` keeps pictures of the fullscreen ones. Works in a temporary folder; prints what is wrong, or "ok".
 """
 import ctypes, gzip, json, os, pathlib, shutil, subprocess, sys, tempfile, time, tomllib, urllib.request, winreg
@@ -225,6 +225,64 @@ def without_webview():
         expect("and ends", False)
 
 
+CHOICES = {  # what the agent text, navigator.platform and the brands must have in them; None: no brands at all
+    "kiosk_browser": ("KioskBrowser/", "Win32", "Kiosk Browser"),
+    "edge": ("Edg/", "Win32", "Microsoft Edge"),
+    "chrome": ("Safari/537.36", "Win32", "Google Chrome"),
+    "firefox": ("Firefox/", "Win32", None),
+    "safari_mac": ("Macintosh", "MacIntel", None),
+    "chrome_android": ("Android", "Linux armv81", "Google Chrome"),
+    "safari_iphone": ("iPhone", "iPhone", None),
+    "custom": ("Till/2 (it's a test)", "Win32", None),
+}
+
+
+def identities():
+    """All choices at once, each in a window of its own: what the server hears from pages, frames and workers."""
+    print("-- identify as")
+    kiosks = {}
+    for choice in [*CHOICES, "own argument"]:
+        home = pathlib.Path(tempfile.mkdtemp(prefix="kioskbrowser-check-"))
+        homes.append(home)
+        shutil.copy(EXE, home / "kioskbrowser.exe")
+        browser = """extra_browser_args = '--user-agent="Mine/1"'""" if choice == "own argument" else f'identify_as = "{choice}"\ncustom_agent = "{CHOICES["custom"][0]}"'
+        second = f'[second_screen]\nshow = "website"\nwebsite = "http://localhost:{PORT}/who?second"\n' if choice == "firefox" else ""
+        (home / "kioskbrowser.toml").write_text(f'start_url = "http://localhost:{PORT}/who?{choice.split()[0]}"\n[window]\nfullscreen = false\n[browser]\n{browser}\n{second}')
+        kiosks[choice] = home, start(home)
+    hear = lambda: json.load(urllib.request.urlopen(f"http://localhost:{PORT}/heard"))
+    parts = ("/who", "/who/read", "/who/frame", "/who/worker.js", "/who/from-worker")
+    wanted = [f"{part}?{of}" for of in [*CHOICES, "own", "second"] for part in parts]
+    end = time.time() + 25
+    while not all(address in hear() for address in wanted) and time.time() < end:
+        time.sleep(0.5)
+    heard = hear()
+    expect("everything was asked for", all(address in heard for address in wanted), [address for address in wanted if address not in heard])
+    said = {}
+    for choice, (home, kiosk) in kiosks.items():
+        said[choice] = "".join(path.read_text("utf-8") for path in (home / "logs").glob("events-*.log"))
+        subprocess.run(["taskkill", "/PID", str(kiosk.pid)], capture_output=True)
+    for _, kiosk in kiosks.values():
+        try:
+            kiosk.wait(10)
+        except subprocess.TimeoutExpired:
+            kiosk.kill()
+            expect("closes by itself", False)
+    for of, choice in {**{choice: choice for choice in CHOICES}, "second": "firefox"}.items():
+        text, platform, brand = CHOICES[choice]
+        read = heard.get(f"/who/read?{of}", {})
+        agents = {heard.get(f"{part}?{of}", {}).get("user-agent") for part in parts if part != "/who/read"} | {read.get("agent")}
+        expect(f"{of}: one agent text everywhere", len(agents) == 1 and text in str(agents), agents)
+        expect(f"{of}: the platform", read.get("platform") == platform, read)
+        for part in ("/who", "/who/frame"):
+            hints = heard.get(f"{part}?{of}", {}).get("sec-ch-ua")
+            expect(f"{of}: {part} headers agree", (hints is None) if brand is None else brand in (hints or ""), hints)
+        expect(f"{of}: scripts read the same", read.get("brands") == [] if brand is None else brand in read.get("brands", []), read)
+        if choice != "kiosk_browser":
+            expect(f"{of}: does not name us", "kiosk" not in json.dumps([agents.pop(), read.get("brands"), heard.get(f"/who?{of}", {}).get("sec-ch-ua")]).lower())
+        expect(f"{of}: in the events log", f"identifies as={choice} agent=" in said[choice] and "only the agent text" not in said[choice], said[choice])
+    expect("an agent in the browser's arguments stays", heard.get("/who?own", {}).get("user-agent") == "Mine/1" and "what extra_browser_args says" in said["own argument"], heard.get("/who?own"))
+
+
 def newest_wins():
     """Copies in three folders, one after the other. The second hangs when the third comes."""
     print("-- started again while running")
@@ -284,10 +342,17 @@ def first_time():
         form_does(type_in("my shop", logs))
         time.sleep(0.5)
         why = form_does("at('why').textContent")
+        fits = "typeof at == 'function' && at('form').lastElementChild.getBoundingClientRect().bottom <= innerHeight && at('main').getBoundingClientRect().bottom <= at('why').getBoundingClientRect().top + 1 && document.documentElement.scrollHeight <= innerHeight ? 'fits' : 'too long'"
+        form_does("at('identify').value = 'custom'; choose(); at('agent').value = 'Till/2'; 1")
+        expect("the first page fits, with a text of one's own", form_does(fits) == "fits")
+        picture("identify.png")
+        form_does("at('logged').click(); 1")
+        expect("and with the log off", form_does(fits) == "fits")
         expect("a wrong address is told", "spaces" in (why or "") and not toml.exists(), why)
         form_does(type_in(f"http://localhost:{PORT}/?auto", logs, only=True))
         expect("starts with what was typed", until(lambda: "navigation finished" in events()), events())
         expect("logs where it was told to", until(lambda: list(logs.glob("net-*"))) and not (home / "logs").exists())
+        expect("says what was chosen to be", "identifies as=custom agent=\"Till/2\"" in events(), events())
         text = toml.read_text("utf-8")
         expect("the defaults are in the new file", "\nstartup = true\n" in text and "\nfullscreen = true\n" in text and "\nenabled = true\n" in text, text)
         pid = running()[0]
@@ -308,11 +373,14 @@ def first_time():
         fits = form_does("typeof at == 'function' && document.documentElement.scrollHeight <= innerHeight && at('form').lastElementChild.getBoundingClientRect().bottom <= innerHeight && at('extend').getBoundingClientRect().bottom <= at('why').getBoundingClientRect().top + 1 ? 'fits' : 'too long'")
         expect("the second screen's page fits", fits == "fits", fits)
         form_does("at('show').value = 'off'; choose(); open('tab1'); 1")
+        expect("the browser it says it is as it was saved", form_does("typeof at == 'function' && at('identify').value + at('agent').value") == "customTill/2")
+        form_does("at('identify').value = 'firefox'; choose(); 1")
         form_does("at('logged').click(); 1")
         time.sleep(0.4)
         picture("off.png")
         form_does(type_in(f"http://localhost:{PORT}/receipt?stay", logs, False))
         expect("starts again with the change", until(lambda: "url=http://localhost:5611/receipt?stay" in events() and running() not in ([], [pid])), events())
+        expect("another browser after the restart", "identifies as=firefox" in events() and 'identify_as = "firefox"' in toml.read_text("utf-8"), events())
         expect("logging turned off there", "network log off" in events() and "enabled = false" in toml.read_text("utf-8"), toml.read_text("utf-8"))
         text = toml.read_text("utf-8")
         expect("the second screen as chosen", all(part in text for part in ('show = "off"', "interval_seconds = 7", 'transition = "slide_left"', 'photos = "photos"')), text)
@@ -781,6 +849,7 @@ def everything():
     events = "".join(path.read_text("utf-8") for path in (home / "logs").glob("events-*.log"))
     expect("noted in the log", events.count("fullscreen switched fullscreen=true") == 3 and "quit from the tray menu" in events, events)
 
+    identities()
     first_time()
     without_webview()
     newest_wins()
@@ -791,9 +860,11 @@ user32.GetDC.restype = ctypes.c_void_p
 REAL_ENTRY = startup_entry()
 pos = start_pos(PORT)
 try:
-    if "second" not in sys.argv:
+    if "agent" in sys.argv:
+        identities()
+    elif "second" not in sys.argv:
         everything()
-    if "main" not in sys.argv:
+    if "main" not in sys.argv and "agent" not in sys.argv:
         second_screen()
 finally:
     pos.kill()
