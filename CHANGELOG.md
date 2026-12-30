@@ -4,6 +4,8 @@ The section of a version becomes the text of its release.
 
 ## [Unreleased]
 
+- About is in the title bar of the window too, left of minimize.
+
 ## [0.0.3] - 2026-12-30
 
 - Websites are told that this is Kiosk Browser, and which version. The name stands behind the usual text, so websites that

@@ -25,11 +25,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DI_NORMAL, DestroyIcon, DrawIconEx, GetClientRect, HICON, HTCAPTION, HTCLIENT, HTCLOSE,
+    DI_NORMAL, DestroyIcon, DrawIconEx, GetClientRect, HICON, HTCAPTION, HTCLIENT, HTCLOSE, HTHELP,
     HTMAXBUTTON, HTMINBUTTON, HTNOWHERE, IMAGE_ICON, IsZoomed, LR_DEFAULTCOLOR, LoadImageW,
-    PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, WM_NCACTIVATE, WM_NCDESTROY,
-    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSEMOVE, WM_PAINT,
-    WM_SIZE, WM_SYSCOMMAND,
+    PostMessageW, SC_CLOSE, SC_CONTEXTHELP, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, WM_NCACTIVATE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSEMOVE, WM_PAINT, WM_SIZE, WM_SYSCOMMAND,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 use wry::{Rect, WebView, WebViewExtWindows};
@@ -41,8 +41,8 @@ pub const HEIGHT: i32 = 40;
 const BUTTON: i32 = 46;
 const WM_NCMOUSELEAVE: u32 = 0x02A2;
 
-/// From the right edge.
-const ALL: &[u32] = &[HTCLOSE, HTMAXBUTTON, HTMINBUTTON];
+/// From the right edge. The last one is About: to Windows the button of a title bar that tells about the window.
+const ALL: &[u32] = &[HTCLOSE, HTMAXBUTTON, HTMINBUTTON, HTHELP];
 const ONLY_CLOSE: &[u32] = &[HTCLOSE];
 
 struct State {
@@ -58,7 +58,7 @@ struct State {
 pub struct Bar(Rc<State>);
 
 impl Bar {
-    /// For a window without decorations of its own. `all`: with minimize and maximize.
+    /// For a window without decorations of its own. `all`: with minimize, maximize and About.
     pub fn new(window: &Window, title: &str, all: bool) -> Self {
         let state = Rc::new(State {
             title: title.into(),
@@ -139,6 +139,8 @@ fn part(buttons: &[u32], (x, y): (i32, i32), width: i32, (button, height): (i32,
 fn command(button: u32, maximized: bool) -> Option<u32> {
     match button {
         HTCLOSE => Some(SC_CLOSE),
+        // The tray hears it and opens About (`tray.rs`).
+        HTHELP => Some(SC_CONTEXTHELP),
         HTMINBUTTON => Some(SC_MINIMIZE),
         HTMAXBUTTON if maximized => Some(SC_RESTORE),
         HTMAXBUTTON => Some(SC_MAXIMIZE),
@@ -386,11 +388,13 @@ fn draw(to: HDC, window: HWND, state: &State, width: i32, height: i32) {
         let sign = match *button {
             HTCLOSE => "\u{E8BB}",
             HTMINBUTTON => "\u{E921}",
+            HTHELP => "\u{E946}",
             _ if unsafe { IsZoomed(window) }.as_bool() => "\u{E923}",
             _ => "\u{E922}",
         };
         let ink = color(if over { 0xff_ff_ff } else { ink });
-        write(&sign.into(), signs(to), 10, 400, ink, place, DT_CENTER);
+        let tall = if *button == HTHELP { 14 } else { 10 };
+        write(&sign.into(), signs(to), tall, 400, ink, place, DT_CENTER);
     }
 }
 
@@ -408,7 +412,8 @@ mod tests {
         );
         assert_eq!([at(753, 5), at(708, 5)], [HTMAXBUTTON; 2]);
         assert_eq!([at(707, 5), at(662, 5)], [HTMINBUTTON; 2]);
-        assert_eq!([at(661, 5), at(0, 0)], [HTCAPTION; 2]);
+        assert_eq!([at(661, 5), at(616, 5)], [HTHELP; 2], "About");
+        assert_eq!([at(615, 5), at(0, 0)], [HTCAPTION; 2]);
         for (x, y) in [(5, 40), (5, -1), (-1, 5), (800, 5)] {
             assert_eq!(at(x, y), HTNOWHERE, "the page, or outside");
         }
@@ -421,6 +426,7 @@ mod tests {
         assert_eq!(command(HTMINBUTTON, true), Some(SC_MINIMIZE));
         assert_eq!(command(HTMAXBUTTON, false), Some(SC_MAXIMIZE));
         assert_eq!(command(HTMAXBUTTON, true), Some(SC_RESTORE));
+        assert_eq!(command(HTHELP, false), Some(SC_CONTEXTHELP));
         assert_eq!(command(HTCAPTION, false), None);
     }
 }

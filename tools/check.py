@@ -679,8 +679,8 @@ def title_bar(handle):
             user32.PostMessageW(handle, message, button, place(from_right, 20))
         time.sleep(0.8)
 
-    found = [is_at(*at) for at in ((20, 20), (66, 20), (112, 20), (300, 20))]
-    expect("close, maximize, minimize and a bar to drag", found == [20, 9, 8, 2], found)
+    found = [is_at(*at) for at in ((20, 20), (66, 20), (112, 20), (158, 20), (300, 20))]
+    expect("close, maximize, minimize, About and a bar to drag", found == [20, 9, 8, 21, 2], found)
     page = ctypes.c_void_p(user32.FindWindowExW(handle, None, "WRY_WEBVIEW", None))
 
     def page_below(bar):
@@ -696,6 +696,12 @@ def title_bar(handle):
     picture("maximized.png")
     press(9, 66)
     expect("and back", not user32.IsZoomed(handle) and page_below(size(40)), (list(rect), list(client)))
+    press(21, 158)
+    about = ctypes.c_void_p(user32.FindWindowW(None, "About Kiosk Browser"))
+    expect("About in the bar opens About", bool(about))
+    user32.PostMessageW(about, 0x0010, 0, 0)
+    time.sleep(0.5)
+    expect("and it closes again", not user32.IsWindow(about))
     thread = user32.GetWindowThreadProcessId(handle, None)
     user32.PostThreadMessageW(thread, 0x0312, 2, 0)  # what F11 makes
     time.sleep(0.8)

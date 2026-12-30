@@ -114,8 +114,8 @@ framework, no HTTP client.
 - In a window the title bar is the program's own (`bar.rs`), 40 pixels at 100 % scale, above the webview; in fullscreen
   there is none. It is drawn with GDI, not as a second webview: it needs no browser process, stays when the browser crashes, and
   nothing of ours is drawn into the website. Windows is told which part is what (`WM_NCHITTEST`), so dragging, snapping and
-  double-clicking are Windows' own, and its buttons send the usual `WM_SYSCOMMAND`. Setup and About have the same bar with
-  only an X.
+  double-clicking are Windows' own, and its buttons send the usual `WM_SYSCOMMAND`. Left of minimize is About (`HTHELP`, which sends `SC_CONTEXTHELP`; `tray.rs` opens the
+  About window on it). Setup and About have the same bar with only an X.
 - Starts on the configured URL. `start_url` is the only required setting.
 - **No settings file** (and no `--url`): a setup window asks for the website, which browser to identify as, the log folder, whether to log requests and what the second screen shows, saves them and starts
   the kiosk. People should not have to edit the file. The same

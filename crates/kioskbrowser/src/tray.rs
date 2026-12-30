@@ -11,9 +11,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON,
     IsWindowVisible, LR_SHARED, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW,
-    RegisterWindowMessageW, SC_CLOSE, SC_MINIMIZE, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow,
-    TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_NULL,
-    WM_RBUTTONUP, WM_SYSCOMMAND,
+    RegisterWindowMessageW, SC_CLOSE, SC_CONTEXTHELP, SC_MINIMIZE, SM_CXSMICON, SM_CYSMICON,
+    SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP,
+    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_SYSCOMMAND,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -134,8 +134,10 @@ unsafe extern "system" fn messages(
     }
     // The X, Alt+F4 or minimize in a window; in fullscreen `lockdown` has stopped them before. Not `WM_CLOSE`: a tool
     // that asks the program to close means it.
-    if message == WM_SYSCOMMAND && matches!(wparam.0 as u32 & 0xFFF0, SC_CLOSE | SC_MINIMIZE) {
-        (menu.chosen)(Item::Hide);
+    if message == WM_SYSCOMMAND
+        && let Some(item) = asked_by_the_window(wparam.0 as u32)
+    {
+        (menu.chosen)(item);
         return LRESULT(0);
     }
     if message == taskbar {
@@ -143,6 +145,16 @@ unsafe extern "system" fn messages(
         add(window);
     }
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+/// What a button of the title bar, or its key, asks for. About is the bar's own button (`bar.rs`); left to Windows it
+/// would turn the mouse into a question mark.
+fn asked_by_the_window(command: u32) -> Option<Item> {
+    match command & 0xFFF0 {
+        SC_CLOSE | SC_MINIMIZE => Some(Item::Hide),
+        SC_CONTEXTHELP => Some(Item::About),
+        _ => None,
+    }
 }
 
 unsafe fn ask(window: HWND, menu: &Menu) -> Option<Item> {
@@ -192,11 +204,27 @@ unsafe fn ask(window: HWND, menu: &Menu) -> Option<Item> {
 
 #[cfg(test)]
 mod tests {
-    use super::label;
+    use super::*;
 
     #[test]
     fn the_menu_names_the_keys_that_work() {
         assert_eq!(label("Toggle Fullscreen", "F11"), "Toggle Fullscreen\tF11");
         assert_eq!(label("Toggle Fullscreen", " "), "Toggle Fullscreen");
+    }
+
+    #[test]
+    fn the_title_bar_hides_the_window_or_opens_about() {
+        assert_eq!(asked_by_the_window(SC_CLOSE), Some(Item::Hide));
+        assert_eq!(
+            asked_by_the_window(SC_MINIMIZE | 2),
+            Some(Item::Hide),
+            "with the mouse"
+        );
+        assert_eq!(asked_by_the_window(SC_CONTEXTHELP), Some(Item::About));
+        assert_eq!(
+            asked_by_the_window(0xF030),
+            None,
+            "maximize is Windows' own"
+        );
     }
 }
