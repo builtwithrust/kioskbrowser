@@ -5,6 +5,8 @@ The section of a version becomes the text of its release.
 ## [Unreleased]
 
 - About is in the title bar of the window too, left of minimize.
+- Theme in the tray menu: Same as Windows, Light or Dark. It sets the colors of the menus, and tells websites that have a light
+  and a dark design which one to show. It works at once and is saved.
 
 ## [0.0.3] - 2026-12-30
 

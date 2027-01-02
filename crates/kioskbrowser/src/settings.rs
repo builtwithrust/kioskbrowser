@@ -75,6 +75,17 @@ pub struct Window {
     pub fullscreen_hotkey: String,
     /// The icon in the system tray, with its menu.
     pub tray: bool,
+    pub theme: Theme,
+}
+
+/// Of the menus, and what websites are told. Our own windows are always navy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    /// As Windows, also when that changes.
+    System,
+    Light,
+    Dark,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -197,6 +208,7 @@ impl Default for Window {
             exit_hotkey: "Ctrl+Alt+Shift+Q".into(),
             fullscreen_hotkey: "F11".into(),
             tray: true,
+            theme: Theme::System,
         }
     }
 }
@@ -632,6 +644,22 @@ mod tests {
             "no leftovers"
         );
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn the_theme_is_that_of_windows_until_somebody_chooses() {
+        let file = |text: &str| {
+            let text = format!("start_url = \"https://a\"\n[window]\n{text}");
+            read(&text, &[]).map(|settings| settings.window.theme)
+        };
+        assert_eq!(file("").unwrap(), Theme::System);
+        assert!(file("theme = \"pink\"").unwrap_err().contains("pink"));
+        for theme in [Theme::System, Theme::Light, Theme::Dark] {
+            let old = "start_url = \"https://a\"\n[window]\ntheme = \"\" # ours\n";
+            let new = with(old, &("window", "theme", word(theme).into())).unwrap();
+            assert!(new.ends_with(" # ours\n"), "{new}");
+            assert_eq!(read(&new, &[]).unwrap().window.theme, theme);
+        }
     }
 
     #[test]

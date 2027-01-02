@@ -181,11 +181,18 @@ Staying up:
   taskbar, and the website runs on; in fullscreen none of them does anything. A
   click on the icon or Show in its menu brings it back. Quit closes the program; so do `exit_hotkey`, for when the kiosk
   covers the tray, and a tool that asks it to (`WM_CLOSE`). With `tray = false` the X closes it.
-- **Tray icon**: its menu has Toggle Fullscreen, Website, Logs and Second Screen…, Run on System Startup (an entry for the signed-in
+- **Tray icon**: its menu has Toggle Fullscreen, Theme, Website, Logs and Second Screen…, Run on System Startup (an entry for the signed-in
   Windows user, the one Task Manager shows), About (logo, version, and the author's mail address and GitHub repo, which open in the programs of Windows; nothing else opens from there) and Quit. Fullscreen and startup are saved in `kioskbrowser.toml` too,
   comments kept. The F11 key saves nothing: the next start is as the settings say. With `startup = true` every start adds the entry if it is
   missing or was switched off in Task Manager; `false` removes nothing by itself. In fullscreen the kiosk covers the tray. A visitor with a keyboard
   could press F11 and reach it: such a kiosk needs `fullscreen_hotkey = ""`, or `tray = false`.
+- **Theme** (tray menu: Same as Windows, Light, Dark; saved as `theme`): works at once, without loading the page again. It sets the
+  colours of the menus and what websites are told (`prefers-color-scheme`), on the second screen too: all webviews share one
+  profile. The title bar, the setup window and About stay navy. Websites and their right-click menu use WebView2's `PreferredColorScheme`. For the
+  tray menu Windows has no documented way, so `system.rs` calls functions of `uxtheme.dll` by number, as `tao` does; if they are
+  missing, or before Windows 10 1903, that menu stays as Windows makes it. They are called again before the menu opens, or it would keep the old
+  colours after Windows changes. Rejected: drawing the menu ourselves (keyboard, scaling and screen readers would be ours to do),
+  and forcing dark colours on websites (it changes the page somebody is debugging).
 
 The second screen (`second.rs`, off by default):
 
@@ -407,6 +414,7 @@ monitor = 0                       # 0 = primary
 exit_hotkey = "Ctrl+Alt+Shift+Q"
 fullscreen_hotkey = "F11"         # empty = off: for a kiosk with a keyboard, or a visitor can use it too
 tray = true                       # the icon in the system tray, with its menu
+theme = "system"                  # as Windows; or "light", "dark": the menus, and what websites are told
 
 [second_screen]
 show = "off"                      # "photos" or "website"

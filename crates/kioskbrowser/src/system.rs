@@ -14,6 +14,9 @@ use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
     SetStdHandle,
 };
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
@@ -22,10 +25,10 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SW_SHOWNORMAL,
 };
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, PCSTR, w};
 
 use crate::agent::{self, Identity};
-use crate::settings::Browser;
+use crate::settings::{Browser, Theme};
 
 /// Of the title bar (`bar.rs`). Our own pages are a little lighter (`screen.rs`).
 pub const NAVY: u32 = 0x0f_18_30;
@@ -39,6 +42,50 @@ pub fn border(window: isize) {
     };
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
     set(DWMWA_BORDER_COLOR, color(0x3a_4a_75).0);
+}
+
+/// The colours of the menus Windows draws for us. It has no documented way to choose them, so these are the functions of its
+/// own programs, by number, as `tao` uses them too. Without them the menus are as Windows makes them. Asked again before a menu
+/// opens, as Windows keeps the old colours when its theme changes.
+pub fn menus(theme: Theme) {
+    /// Before this build, number 135 is another function.
+    const FIRST_BUILD: u32 = 18_362;
+    const SET_PREFERRED_APP_MODE: usize = 135;
+    const REFRESH_COLORS: usize = 104;
+    const FLUSH_MENU_THEMES: usize = 136;
+    if windows_build() < FIRST_BUILD {
+        return;
+    }
+    unsafe {
+        let Ok(library) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
+        else {
+            return;
+        };
+        let find = |number| GetProcAddress(library, PCSTR(std::ptr::without_provenance(number)));
+        let (Some(set), Some(refresh), Some(flush)) = (
+            find(SET_PREFERRED_APP_MODE),
+            find(REFRESH_COLORS),
+            find(FLUSH_MENU_THEMES),
+        ) else {
+            return;
+        };
+        // SAFETY: what they take and give since that build; `tao` calls the first two in the same way.
+        let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set);
+        let refresh: unsafe extern "system" fn() = std::mem::transmute(refresh);
+        let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
+        set(app_mode(theme));
+        refresh();
+        flush();
+    }
+}
+
+/// Windows' own numbers: 1 allows dark, 2 is always dark, 3 always light.
+fn app_mode(theme: Theme) -> i32 {
+    match theme {
+        Theme::System => 1,
+        Theme::Dark => 2,
+        Theme::Light => 3,
+    }
 }
 
 /// Written as on a web page, red first; Windows wants blue first.
@@ -141,6 +188,12 @@ mod tests {
     #[test]
     fn colors_are_turned_around() {
         assert_eq!(color(0x12_34_56).0, 0x56_34_12);
+    }
+
+    #[test]
+    fn every_theme_is_a_mode_of_windows() {
+        let modes = [Theme::System, Theme::Dark, Theme::Light].map(app_mode);
+        assert_eq!(modes, [1, 2, 3]);
     }
 
     #[test]
