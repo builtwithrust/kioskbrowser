@@ -1,6 +1,6 @@
 //! The window with the website in it, and the log beside it.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -166,12 +166,17 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if settings.startup && !startup.is_on() {
         set_startup(&startup, true, &events);
     }
+    let theme = Rc::new(Cell::new(settings.window.theme));
+    // Also the menu of the title bar, which there is without the tray.
+    system::menus(theme.get());
     let tray = settings.window.tray.then(|| {
         let (ticked, chosen) = (Rc::clone(&startup), event_loop.create_proxy());
+        let theme = Rc::clone(&theme);
         Tray::new(
             window.hwnd(),
             &settings.window.fullscreen_hotkey,
             move || ticked.is_on(),
+            move || theme.get(),
             move |item| {
                 let _ = chosen.send_event(Do::Chosen(item));
             },
@@ -220,14 +225,14 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
     };
     let log_saved = events.clone();
-    let save = move |table: &str, name: &str, on: bool| {
+    let save = move |table: &str, name: &str, value: toml_edit::Value| {
         if let Some(Err(error)) = file
             .as_ref()
-            .map(|file| settings::save(file, &[(table, name, on.into())], false))
+            .map(|file| settings::save(file, &[(table, name, value.clone())], false))
         {
             log_saved.event(
                 Level::Error,
-                format!("setting not saved {name}={on} error=\"{error}\""),
+                format!("setting not saved {name}={value} error=\"{error}\""),
             );
         }
     };
@@ -280,12 +285,12 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             Event::UserEvent(Do::Chosen(Item::Fullscreen)) => {
                 let on = kiosk.toggle_fullscreen();
                 fullscreen_key(true);
-                save("window", "fullscreen", on);
+                save("window", "fullscreen", on.into());
             }
             Event::UserEvent(Do::Chosen(Item::Startup)) => {
                 let on = !startup.is_on();
                 if set_startup(&startup, on, &events) {
-                    save("", "startup", on);
+                    save("", "startup", on.into());
                 }
             }
             Event::UserEvent(Do::Chosen(Item::Settings)) => {
@@ -357,6 +362,18 @@ pub fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                         Err(error) => events
                             .event(Level::Error, format!("About not opened error=\"{error}\"")),
                     }
+                }
+            }
+            Event::UserEvent(Do::Chosen(
+                item @ (Item::ThemeSystem | Item::ThemeLight | Item::ThemeDark),
+            )) => {
+                if let Some(chosen) = item.theme() {
+                    theme.set(chosen);
+                    system::menus(chosen);
+                    kiosk.set_theme(chosen);
+                    let word = settings::word(chosen);
+                    events.event(Level::Info, format!("theme chosen theme={word}"));
+                    save("window", "theme", word.into());
                 }
             }
             Event::UserEvent(Do::Chosen(Item::Quit)) => {

@@ -9,13 +9,16 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON,
-    IsWindowVisible, LR_SHARED, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW,
-    RegisterWindowMessageW, SC_CLOSE, SC_CONTEXTHELP, SC_MINIMIZE, SM_CXSMICON, SM_CYSMICON,
-    SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP,
-    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_SYSCOMMAND,
+    AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics,
+    HICON, IMAGE_ICON, IsWindowVisible, LR_SHARED, LoadImageW, MF_BYCOMMAND, MF_CHECKED, MF_POPUP,
+    MF_SEPARATOR, MF_STRING, PostMessageW, RegisterWindowMessageW, SC_CLOSE, SC_CONTEXTHELP,
+    SC_MINIMIZE, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_SYSCOMMAND,
 };
 use windows::core::{HSTRING, PCWSTR, w};
+
+use crate::settings::Theme;
+use crate::system;
 
 /// What Windows sends the window when somebody uses the icon.
 const USED: u32 = WM_APP + 1;
@@ -32,11 +35,32 @@ pub enum Item {
     About,
     /// Not in the menu: the window's X and its minimize button.
     Hide,
+    ThemeSystem,
+    ThemeLight,
+    ThemeDark,
+}
+
+/// The menu in the menu, in its order.
+const THEMES: [(Item, Theme, PCWSTR); 3] = [
+    (Item::ThemeSystem, Theme::System, w!("Same as Windows")),
+    (Item::ThemeLight, Theme::Light, w!("Light")),
+    (Item::ThemeDark, Theme::Dark, w!("Dark")),
+];
+
+impl Item {
+    /// The theme it chooses, if it is one of those.
+    pub fn theme(self) -> Option<Theme> {
+        THEMES
+            .iter()
+            .find(|(item, ..)| *item == self)
+            .map(|(_, theme, _)| *theme)
+    }
 }
 
 struct Menu {
     fullscreen: HSTRING,
     startup: Box<dyn Fn() -> bool>,
+    theme: Box<dyn Fn() -> Theme>,
     chosen: Box<dyn Fn(Item)>,
 }
 
@@ -44,11 +68,12 @@ struct Menu {
 pub struct Tray(HWND);
 
 impl Tray {
-    /// `startup` says whether that item is ticked, asked each time the menu opens.
+    /// `startup` says whether that item is ticked and `theme` which one is chosen, asked each time the menu opens.
     pub fn new(
         window: isize,
         fullscreen_keys: &str,
         startup: impl Fn() -> bool + 'static,
+        theme: impl Fn() -> Theme + 'static,
         chosen: impl Fn(Item) + 'static,
     ) -> Self {
         let window = HWND(window as *mut _);
@@ -56,6 +81,7 @@ impl Tray {
         let menu = Box::leak(Box::new(Menu {
             fullscreen: HSTRING::from(label("Toggle Fullscreen", fullscreen_keys)),
             startup: Box::new(startup),
+            theme: Box::new(theme),
             chosen: Box::new(chosen),
         }));
         unsafe {
@@ -158,6 +184,8 @@ fn asked_by_the_window(command: u32) -> Option<Item> {
 }
 
 unsafe fn ask(window: HWND, menu: &Menu) -> Option<Item> {
+    let theme = (menu.theme)();
+    system::menus(theme);
     unsafe {
         let list = CreatePopupMenu().ok()?;
         if !IsWindowVisible(window).as_bool() {
@@ -176,6 +204,18 @@ unsafe fn ask(window: HWND, menu: &Menu) -> Option<Item> {
             Item::Startup as usize,
             w!("Run on System Startup"),
         );
+        // Goes with the menu it is in.
+        if let Ok(themes) = CreatePopupMenu() {
+            for (item, of, name) in THEMES {
+                let id = item as u32;
+                let _ = AppendMenuW(themes, MF_STRING, id as usize, name);
+                if of == theme {
+                    let _ = CheckMenuRadioItem(themes, id, id, id, MF_BYCOMMAND.0);
+                }
+            }
+            // Its letter is H: T is Toggle Fullscreen.
+            let _ = AppendMenuW(list, MF_POPUP, themes.0 as usize, w!("T&heme"));
+        }
         let settings = w!("Website, Logs and Second Screen…");
         let _ = AppendMenuW(list, MF_STRING, Item::Settings as usize, settings);
         let _ = AppendMenuW(list, MF_SEPARATOR, 0, None);
@@ -198,6 +238,7 @@ unsafe fn ask(window: HWND, menu: &Menu) -> Option<Item> {
             Item::Quit,
         ]
         .into_iter()
+        .chain(THEMES.map(|(item, ..)| item))
         .find(|item| *item as i32 == picked)
     }
 }
@@ -210,6 +251,17 @@ mod tests {
     fn the_menu_names_the_keys_that_work() {
         assert_eq!(label("Toggle Fullscreen", "F11"), "Toggle Fullscreen\tF11");
         assert_eq!(label("Toggle Fullscreen", " "), "Toggle Fullscreen");
+    }
+
+    #[test]
+    fn every_theme_can_be_chosen() {
+        for theme in [Theme::System, Theme::Light, Theme::Dark] {
+            let items = THEMES
+                .iter()
+                .filter(|(item, ..)| item.theme() == Some(theme));
+            assert_eq!(items.count(), 1, "{theme:?}");
+        }
+        assert_eq!(Item::Quit.theme(), None);
     }
 
     #[test]

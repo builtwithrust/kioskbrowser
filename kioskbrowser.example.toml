@@ -11,6 +11,7 @@ monitor = 0                       # 0 = the main one
 exit_hotkey = "Ctrl+Alt+Shift+Q"  # empty = off
 fullscreen_hotkey = "F11"         # until the next start; empty = off: for a kiosk with a keyboard, or a visitor can use it too
 tray = true                       # the icon in the system tray, with its menu
+theme = "system"                  # as Windows; or "light", "dark": the menus, and what websites are told
 
 [second_screen]                   # the monitor the website is not on; Windows must extend the desktop (Windows + P)
 show = "off"                      # "photos" or "website"

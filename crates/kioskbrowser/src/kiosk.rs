@@ -21,7 +21,7 @@ use wry::{
 use crate::agent::Identity;
 use crate::bar::Bar;
 use crate::keeper::{self, Crashes, Repair};
-use crate::settings::{Browser, Feature, Settings};
+use crate::settings::{Browser, Feature, Settings, Theme};
 use crate::{capture, form, lockdown, screen, second, system, tray};
 
 /// How much the browser keeps for us to ask for. "Durable": outside the page, so an answer is still there when the
@@ -189,6 +189,8 @@ impl Kiosk {
             })
             .build_as_child(&self.window)?;
 
+        // Before the first website, which may ask for it at once.
+        self.tell_theme(&view);
         let core = view.webview();
         lockdown::guard_closing(self.window.hwnd(), &view.controller())?;
         lockdown::apply(&core, browser, &self.events)?;
@@ -210,6 +212,28 @@ impl Kiosk {
             self.listen(&core)?;
         }
         Ok(view)
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.settings.window.theme = theme;
+        if let Some(view) = &self.view {
+            self.tell_theme(view);
+        }
+    }
+
+    /// For all webviews: they share one browser profile, which also remembers it. So it is told each time, and "as Windows" too.
+    fn tell_theme(&self, view: &WebView) {
+        let theme = match self.settings.window.theme {
+            Theme::System => wry::Theme::Auto,
+            Theme::Light => wry::Theme::Light,
+            Theme::Dark => wry::Theme::Dark,
+        };
+        if let Err(error) = view.set_theme(theme) {
+            self.events.event(
+                Level::Warn,
+                format!("websites are not told the theme error=\"{error}\""),
+            );
+        }
     }
 
     /// Turns the browser's events on, and only then opens the website.

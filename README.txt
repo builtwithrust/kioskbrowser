@@ -127,6 +127,8 @@ Right-click it for the menu:
   Show                         only there while the window is hidden
   Toggle Fullscreen            on or off, also for the next starts
   Run on System Startup        a tick means it starts with Windows
+  Theme                        light, dark or the same as Windows: for the
+                               menus, and for websites that have both
   Website, Logs and Second Screen...
                                change the website, the log folder, what is
                                logged, or the second screen

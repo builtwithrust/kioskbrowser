@@ -3,7 +3,7 @@
   cargo build && python tools/check.py            (add `release` for the release build)
 
 Needs `pip install websockets pillow`. Takes about two minutes (`second` runs only the
-second screen's part, `agent` only which browser it says it is, `main` all but the second screen). Opens windows, one of them fullscreen; keys and mouse are never touched.
+second screen's part, `agent` only which browser it says it is, `tray` only the tray menu, `main` all but the second screen). Opens windows, one of them fullscreen; keys and mouse are never touched.
 `--shots <folder>` keeps pictures of the fullscreen ones. Works in a temporary folder; prints what is wrong, or "ok".
 """
 import ctypes, gzip, json, os, pathlib, shutil, subprocess, sys, tempfile, time, tomllib, urllib.request, winreg
@@ -161,6 +161,29 @@ def popup_of(pid, seconds=2):
     return None
 
 
+menu_light = []  # how bright the last menu was, 0 to 255
+
+
+def brightness(window):
+    """The most common brightness in a window: its background."""
+    from PIL import ImageGrab
+    time.sleep(0.4)  # it fades in
+    rect = RECT()
+    user32.GetWindowRect(window, rect)
+    counts = ImageGrab.grab(tuple(rect), all_screens=True).convert("L").histogram()
+    return counts.index(max(counts))
+
+
+def website_says(script):
+    """Runs a script in the website, as `form_does` does in our own windows."""
+    from websockets.sync.client import connect
+    pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{DEBUG}/json"))
+    page = next(page for page in pages if page["type"] == "page" and page["url"].startswith("http"))
+    with connect(page["webSocketDebuggerUrl"], origin=None) as socket:
+        socket.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": script, "returnByValue": True}}))
+        return json.loads(socket.recv(5))["result"]["result"].get("value")
+
+
 def tray_menu(pid, item, handle=None):
     """Opens the menu as a click on the icon would, and takes an item (0 is the first). The menu's texts."""
     handle = handle or window_of(pid)[0]
@@ -179,10 +202,14 @@ def tray_menu(pid, item, handle=None):
         text = ctypes.create_unicode_buffer(100)
         user32.GetMenuStringW(menu, at, text, 100, 0x0400)
         texts.append(text.value)
+    menu_light.clear()
+    menu_light.append(brightness(popup))
     picture("tray.png")
     # Pick it by its letter: the pointer may lie on the menu, and the arrow keys would go on from there.
-    letters = {0: "T", 1: "R", 2: "W", 3: "Q", 4: "S", 5: "A"}
-    user32.PostMessageW(handle, 0x0102, ord(letters[item]), 0)
+    letters = {0: "T", 1: "R", 2: "W", 3: "Q", 4: "S", 5: "A", "system": "HS", "light": "HL", "dark": "HD"}
+    for letter in letters[item]:
+        user32.PostMessageW(handle, 0x0102, ord(letter), 0)
+        time.sleep(0.3 if len(letters[item]) > 1 else 0)
     time.sleep(0.2)
     return texts
 
@@ -785,6 +812,14 @@ def everything():
     events = "".join(path.read_text("utf-8") for path in (home / "logs").glob("events-*.log"))
     expect("said so, and the page works", all(part in events for part in ("network log off", "navigation finished", "made-up page error")), events)
 
+    tray()
+    identities()
+    first_time()
+    without_webview()
+    newest_wins()
+
+
+def tray():
     print("-- tray menu")
     home = pathlib.Path(tempfile.mkdtemp(prefix="kioskbrowser-check-"))
     homes.append(home)
@@ -807,7 +842,7 @@ def everything():
     picture("window.png", tuple(rect))
     title_bar(handle)
     texts = tray_menu(kiosk.pid, 0)
-    expect("its items", texts == ["Toggle Fullscreen\tF11", "Run on System Startup", "Website, Logs and Second Screen…", "", "About", "Quit"], texts)
+    expect("its items", texts == ["Toggle Fullscreen\tF11", "Run on System Startup", "T&heme", "Website, Logs and Second Screen…", "", "About", "Quit"], texts)
     time.sleep(1)
     rect = RECT()
     user32.GetWindowRect(window_of(kiosk.pid)[0], rect)
@@ -846,6 +881,19 @@ def everything():
         expect("the icon brings it back after " + way, user32.IsWindowVisible(handle) and not user32.IsIconic(handle))
     user32.PostMessageW(handle, 0x0112, 0xF060, 0)
     time.sleep(0.7)
+    website_says("window.stays = 1")
+    for theme, next_ in (("dark", "light"), ("light", "system"), ("system", None)):
+        tray_menu(kiosk.pid, theme, handle)
+        time.sleep(0.5)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            windows_dark = not winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
+        dark = windows_dark if theme == "system" else theme == "dark"
+        told = website_says("matchMedia('(prefers-color-scheme: dark)').matches + ' ' + window.stays")
+        expect(f"theme {theme}: the website is told, without loading again", told == f"{str(dark).lower()} 1", told)
+        expect(f"theme {theme}: saved", f'theme = "{theme}"' in (home / "kioskbrowser.toml").read_text(), (home / "kioskbrowser.toml").read_text())
+        themed = tray_menu(kiosk.pid, next_ or "system", handle)
+        expect(f"theme {theme}: the menu's color", isinstance(themed, list) and (menu_light[0] < 100) == dark, menu_light)
+        time.sleep(0.3)
     tray_menu(kiosk.pid, 3, handle)
     try:
         expect("quits", kiosk.wait(8) == 0)
@@ -855,11 +903,6 @@ def everything():
     events = "".join(path.read_text("utf-8") for path in (home / "logs").glob("events-*.log"))
     expect("noted in the log", events.count("fullscreen switched fullscreen=true") == 3 and "quit from the tray menu" in events, events)
 
-    identities()
-    first_time()
-    without_webview()
-    newest_wins()
-
 
 user32.SetProcessDPIAware()
 user32.GetDC.restype = ctypes.c_void_p
@@ -868,9 +911,11 @@ pos = start_pos(PORT)
 try:
     if "agent" in sys.argv:
         identities()
+    elif "tray" in sys.argv:
+        tray()
     elif "second" not in sys.argv:
         everything()
-    if "main" not in sys.argv and "agent" not in sys.argv:
+    if not {"main", "agent", "tray"} & set(sys.argv):
         second_screen()
 finally:
     pos.kill()
